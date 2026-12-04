@@ -350,7 +350,13 @@ data class LiveSessionState(
     val raceControlMessages: List<RaceControlMessage> = emptyList(),
     val overtakes: List<OvertakeEvent> = emptyList(),
     val weather: WeatherSnapshot = WeatherSnapshot(),
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val sessionKey: String = "",
+    val isRaceSession: Boolean = false,
+    val isFinished: Boolean = false,
+    val currentLap: Int = 0,
+    val totalLaps: Int = 0,
+    val sessionStatusText: String = ""
 )
 
 @Serializable

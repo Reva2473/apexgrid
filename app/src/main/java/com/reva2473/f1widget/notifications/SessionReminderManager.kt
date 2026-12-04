@@ -194,6 +194,7 @@ object SessionReminderScheduler {
     suspend fun syncReminders(context: Context, repository: F1Repository) {
         val appContext = context.applicationContext
         ensureNotificationChannel(appContext)
+        LiveRaceNotificationController.ensureChannels(appContext)
         val preferences = repository.userPreferencesFlow.first()
         val explicitKeys = repository.reminderSessionKeysFlow.first()
         val nowMillis = System.currentTimeMillis()
@@ -208,6 +209,9 @@ object SessionReminderScheduler {
         val knownKeys = mutableSetOf<String>()
         for (season in seasonsToSync) {
             val schedule = repository.getSeasonSchedule(season)
+            if (season == currentSeason) {
+                LiveRaceNotificationController.scheduleUpcomingRaceStartAlarms(appContext, schedule)
+            }
             for (weekend in schedule) {
                 for (session in weekend.sessions) {
                     val sessionKey = buildSessionReminderKey(weekend.season, weekend.round, session)
@@ -296,6 +300,10 @@ class SessionReminderReceiver : BroadcastReceiver() {
                     postSessionNotification(appContext, intent)
                 }
                 WidgetRefreshScheduler.triggerImmediateRefresh(appContext)
+            }
+
+            LiveRaceNotificationController.ACTION_RACE_START_CHECK -> {
+                LiveRaceNotificationController.enqueueLiveRaceCheck(appContext)
             }
         }
     }

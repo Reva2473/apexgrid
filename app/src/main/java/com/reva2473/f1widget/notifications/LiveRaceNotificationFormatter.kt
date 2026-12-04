@@ -1,0 +1,172 @@
+package com.reva2473.f1widget.notifications
+
+import com.reva2473.f1widget.domain.model.LiveDriverTiming
+import com.reva2473.f1widget.domain.model.LiveSessionState
+import java.util.Locale
+
+data class LiveRaceNotificationContent(
+    val title: String,
+    val summaryText: String,
+    val expandedLines: List<String>,
+    val bigText: String
+)
+
+object LiveRaceNotificationFormatter {
+
+    private val NUMERIC_SECONDS_REGEX = Regex("""^[+-]?\d+(\.\d+)?$""")
+
+    fun formatSplitTime(driver: LiveDriverTiming): String {
+        if (driver.position == 1) return "LEADER"
+
+        val raw = sequenceOf(
+            driver.gapToLeader.trim(),
+            driver.intervalToAhead.trim(),
+            driver.lastLapTime.trim()
+        ).firstOrNull { isValidSplitValue(it) } ?: "—"
+
+        return if (NUMERIC_SECONDS_REGEX.matches(raw)) "${raw}s" else raw
+    }
+
+    fun isFavoriteInTop3(
+        drivers: List<LiveDriverTiming>,
+        favoriteDriverCode: String
+    ): Boolean {
+        val code = favoriteDriverCode.trim()
+        if (code.isBlank()) return false
+        return top3Drivers(drivers).any { it.code.equals(code, ignoreCase = true) }
+    }
+
+    fun formatOngoingRaceNotification(
+        state: LiveSessionState,
+        favoriteDriverCode: String
+    ): LiveRaceNotificationContent {
+        val top3 = top3Drivers(state.drivers)
+        val favDriver = findFavoriteDriver(state.drivers, favoriteDriverCode)
+        val favInTop3 = favDriver != null && top3.any { it.code.equals(favDriver.code, ignoreCase = true) }
+
+        val baseTitle = "🏁 ${state.grandPrixName.ifBlank { "Formula 1 Race" }}"
+        val lapPart = when {
+            state.currentLap > 0 && state.totalLaps > 0 -> " · Lap ${state.currentLap}/${state.totalLaps}"
+            state.currentLap > 0 -> " · Lap ${state.currentLap}"
+            else -> " · LIVE"
+        }
+        val flagPart = if (isNotableTrackStatus(state.trackStatusText)) {
+            " · ${state.trackStatusText.trim().uppercase(Locale.ROOT)}"
+        } else {
+            ""
+        }
+        val title = "$baseTitle$lapPart$flagPart"
+
+        val top3Compact = formatTop3Compact(top3).ifEmpty { "Live race in progress" }
+        val summaryText = if (favDriver != null && !favInTop3) {
+            "$top3Compact | ★ P${favDriver.position} ${favDriver.code} ${formatSplitTime(favDriver)}"
+        } else {
+            top3Compact
+        }
+
+        val expandedLines = buildList {
+            top3.forEach { d ->
+                add("P${d.position}  ${d.code}  ${formatSplitTime(d)}")
+            }
+            if (favDriver != null && !favInTop3) {
+                add("★ P${favDriver.position}  ${favDriver.code}  ${formatSplitTime(favDriver)}")
+            }
+            if (isEmpty()) {
+                add("Live race telemetry active")
+            }
+        }
+
+        return LiveRaceNotificationContent(
+            title = title,
+            summaryText = summaryText,
+            expandedLines = expandedLines,
+            bigText = expandedLines.joinToString("\n")
+        )
+    }
+
+    fun formatFinishedRaceNotification(
+        state: LiveSessionState,
+        favoriteDriverCode: String
+    ): LiveRaceNotificationContent {
+        val top3 = top3Drivers(state.drivers)
+        val favDriver = findFavoriteDriver(state.drivers, favoriteDriverCode)
+        val favInTop3 = favDriver != null && top3.any { it.code.equals(favDriver.code, ignoreCase = true) }
+
+        val raceStatus = when {
+            state.trackStatusText.contains("Red Flag", ignoreCase = true) ->
+                "Red Flagged · Race Ended"
+            state.sessionStatusText.isNotBlank() &&
+                !state.sessionStatusText.equals("Final", ignoreCase = true) &&
+                !state.sessionStatusText.equals("LIVE", ignoreCase = true) ->
+                state.sessionStatusText
+            state.currentLap > 0 && state.totalLaps > 0 ->
+                "Checkered Flag · ${state.currentLap}/${state.totalLaps} Laps"
+            else ->
+                "Checkered Flag · Race Finished"
+        }
+
+        val title = "🏁 ${state.grandPrixName.ifBlank { "Formula 1 Race" }} — Finished"
+
+        val top3Compact = formatTop3Compact(top3)
+        val summaryBase = if (top3Compact.isNotEmpty()) "$raceStatus · $top3Compact" else raceStatus
+        val summaryText = if (favDriver != null && !favInTop3) {
+            "$summaryBase | ★ P${favDriver.position} ${favDriver.code} ${formatSplitTime(favDriver)}"
+        } else {
+            summaryBase
+        }
+
+        val expandedLines = buildList {
+            add("Status: $raceStatus")
+            top3.forEach { d ->
+                add("P${d.position}  ${d.code}  ${formatSplitTime(d)}")
+            }
+            if (favDriver != null && !favInTop3) {
+                add("★ P${favDriver.position}  ${favDriver.code}  ${formatSplitTime(favDriver)}")
+            }
+        }
+
+        return LiveRaceNotificationContent(
+            title = title,
+            summaryText = summaryText,
+            expandedLines = expandedLines,
+            bigText = expandedLines.joinToString("\n")
+        )
+    }
+
+    private fun isValidSplitValue(value: String): Boolean {
+        return value.isNotBlank() && value != "—" && value != "-"
+    }
+
+    private fun top3Drivers(drivers: List<LiveDriverTiming>): List<LiveDriverTiming> {
+        return drivers
+            .filter { it.position > 0 }
+            .sortedBy { it.position }
+            .take(3)
+    }
+
+    private fun findFavoriteDriver(
+        drivers: List<LiveDriverTiming>,
+        favoriteDriverCode: String
+    ): LiveDriverTiming? {
+        val code = favoriteDriverCode.trim()
+        if (code.isBlank()) return null
+        return drivers.firstOrNull { it.code.equals(code, ignoreCase = true) }
+    }
+
+    private fun formatTop3Compact(top3: List<LiveDriverTiming>): String {
+        return top3.joinToString(" · ") { d ->
+            if (d.position == 1) {
+                "P1 ${d.code}"
+            } else {
+                "P${d.position} ${d.code} ${formatSplitTime(d)}"
+            }
+        }
+    }
+
+    private fun isNotableTrackStatus(trackStatusText: String): Boolean {
+        return trackStatusText.contains("Red Flag", ignoreCase = true) ||
+            trackStatusText.contains("Safety Car", ignoreCase = true) ||
+            trackStatusText.contains("Virtual Safety Car", ignoreCase = true) ||
+            trackStatusText.contains("Yellow", ignoreCase = true)
+    }
+}

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.reva2473.f1widget.data.repository.F1Repository
 import com.reva2473.f1widget.data.seed.SeedDataProvider
 import com.reva2473.f1widget.domain.model.*
+import com.reva2473.f1widget.notifications.LiveRaceNotificationController
 import com.reva2473.f1widget.notifications.SessionReminderScheduler
 import com.reva2473.f1widget.notifications.buildSessionReminderKey
 import com.reva2473.f1widget.ui.screens.standings.StandingsTab
@@ -131,6 +132,8 @@ class MainViewModel(
     private val backStack = ArrayDeque<AppScreen>()
     private val isAppInForegroundFlow = MutableStateFlow(true)
     private var isAppInForeground: Boolean = true
+    private var lastFullRefreshMillis: Long = 0L
+    private var wasPreviouslyLive: Boolean = false
     private var yearSelectionJob: Job? = null
     private var refreshJob: Job? = null
     private var deepLinkJob: Job? = null
@@ -226,6 +229,42 @@ class MainViewModel(
             setYear(initialYear)
         }
 
+        // Continuous foreground real-time polling for live telemetry & session state transitions.
+        viewModelScope.launch {
+            isAppInForegroundFlow
+                .collectLatest { inForeground ->
+                    if (!inForeground) return@collectLatest
+                    while (isActive) {
+                        val now = System.currentTimeMillis()
+                        val pollDelayMs = when {
+                            _liveSessionFlow.value.isLive -> 12_000L
+                            _uiState.value.fullSchedule2026.any { weekend ->
+                                weekend.sessions.any { session ->
+                                    val start = session.utcEpochMillis ?: return@any false
+                                    now in (start - 15 * 60_000L)..(start + 3 * 3600_000L)
+                                }
+                            } -> 20_000L
+                            else -> 60_000L
+                        }
+                        delay(pollDelayMs)
+                        try {
+                            val live = repository.getLiveSessionState("latest", forceRefresh = true)
+                            _liveSessionFlow.value = live
+                            _uiState.update { it.copy(liveSession = live) }
+                            LiveRaceNotificationController.syncWithLiveState(getApplication(), live)
+                            if (wasPreviouslyLive && !live.isLive) {
+                                refreshAll(forceRefresh = true)
+                            }
+                            wasPreviouslyLive = live.isLive
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            // Keep polling through transient network errors
+                        }
+                    }
+                }
+        }
+
         // Live coroutine ticker that smoothly animates car positions along circuit path.
         // Suspended at 0 Hz when offline/idle (isLive == false), backgrounded, or off HOME/LIVE_TIMING.
         viewModelScope.launch {
@@ -283,17 +322,17 @@ class MainViewModel(
         }
     }
 
-    fun refreshAll() {
+    fun refreshAll(forceRefresh: Boolean = false) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             try {
                 val (nextWeekend, drivers, constructors, live, schedule2026, latestCompleted) = coroutineScope {
                     val nextDeferred = async { repository.getNextRaceWeekend() }
-                    val driversDeferred = async { repository.getDriverStandings(2026) }
-                    val constructorsDeferred = async { repository.getConstructorStandings(2026) }
-                    val liveDeferred = async { repository.getLiveSessionState("latest") }
-                    val scheduleDeferred = async { repository.getSeasonSchedule(2026) }
-                    val completedDeferred = async { repository.getLatestCompletedRace(2026) }
+                    val driversDeferred = async { repository.getDriverStandings(2026, forceRefresh) }
+                    val constructorsDeferred = async { repository.getConstructorStandings(2026, forceRefresh) }
+                    val liveDeferred = async { repository.getLiveSessionState("latest", forceRefresh) }
+                    val scheduleDeferred = async { repository.getSeasonSchedule(2026, forceRefresh) }
+                    val completedDeferred = async { repository.getLatestCompletedRace(2026, forceRefresh) }
                     InitialDataBundle(
                         nextWeekend = nextDeferred.await(),
                         drivers = driversDeferred.await(),
@@ -324,6 +363,8 @@ class MainViewModel(
                     else -> nextWeekend
                 }
 
+                lastFullRefreshMillis = System.currentTimeMillis()
+                wasPreviouslyLive = live.isLive
                 _liveSessionFlow.value = live
                 _uiState.update { current ->
                     val updatedSelectedGp = savedStateHandle.get<String>(KEY_SELECTED_GP_NAME) ?: current.selectedGrandPrix
@@ -351,6 +392,7 @@ class MainViewModel(
                         )
                     }
                 }
+                LiveRaceNotificationController.syncWithLiveState(getApplication(), live)
                 WidgetRefreshScheduler.triggerImmediateRefresh(getApplication())
             } catch (e: CancellationException) {
                 throw e
@@ -394,8 +436,31 @@ class MainViewModel(
     }
 
     fun setAppInForeground(inForeground: Boolean) {
+        val wasInForeground = isAppInForeground
         isAppInForeground = inForeground
         isAppInForegroundFlow.value = inForeground
+        if (inForeground && !wasInForeground) {
+            if ((System.currentTimeMillis() - lastFullRefreshMillis) > 5 * 60_000L) {
+                refreshAll(forceRefresh = true)
+            } else {
+                viewModelScope.launch {
+                    try {
+                        val live = repository.getLiveSessionState("latest", forceRefresh = true)
+                        _liveSessionFlow.value = live
+                        _uiState.update { it.copy(liveSession = live) }
+                        LiveRaceNotificationController.syncWithLiveState(getApplication(), live)
+                        if (wasPreviouslyLive && !live.isLive) {
+                            refreshAll(forceRefresh = true)
+                        }
+                        wasPreviouslyLive = live.isLive
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Ignore transient foreground-resume live poll errors
+                    }
+                }
+            }
+        }
     }
 
     fun navigateTo(screen: AppScreen) {

@@ -9,7 +9,14 @@ import com.reva2473.f1widget.data.local.UserPreferencesStore
 import com.reva2473.f1widget.data.local.isExpired
 import com.reva2473.f1widget.data.remote.ConstructorStandingDto
 import com.reva2473.f1widget.data.remote.DriverStandingDto
+import com.reva2473.f1widget.data.remote.EspnCompetitionDto
+import com.reva2473.f1widget.data.remote.EspnEventDto
+import com.reva2473.f1widget.data.remote.EspnF1ApiService
+import com.reva2473.f1widget.data.remote.EspnF1CoreApiService
+import com.reva2473.f1widget.data.remote.F1SessionInfoDto
+import com.reva2473.f1widget.data.remote.F1StaticTimingApiService
 import com.reva2473.f1widget.data.remote.JolpicaApiService
+import com.reva2473.f1widget.data.remote.parseSessionInfo
 import com.reva2473.f1widget.data.remote.JolpicaResponse
 import com.reva2473.f1widget.data.remote.OpenF1ApiService
 import com.reva2473.f1widget.data.remote.OpenF1DriverDto
@@ -48,6 +55,7 @@ import com.reva2473.f1widget.domain.model.WeatherSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -82,9 +90,15 @@ fun createDefaultJolpicaApi(): JolpicaApiService? = F1Repository.sharedJolpicaAp
 
 fun createDefaultOpenF1Api(): OpenF1ApiService? = F1Repository.sharedOpenF1Api
 
+fun createDefaultEspnApi(): EspnF1ApiService? = F1Repository.sharedEspnApi
+
+fun createDefaultEspnCoreApi(): EspnF1CoreApiService? = F1Repository.sharedEspnCoreApi
+
+fun createDefaultF1StaticApi(): F1StaticTimingApiService? = F1Repository.sharedF1StaticApi
+
 /**
- * Main repository coordinating Jolpica Ergast API, OpenF1 API, offline cache,
- * and high-fidelity pre-seeded data for instant offline & demo access.
+ * Main repository coordinating Jolpica Ergast API, OpenF1 API, ESPN/F1 static live fallback,
+ * offline cache, and high-fidelity pre-seeded data for instant offline & demo access.
  */
 class F1Repository(
     private val context: Context? = null,
@@ -95,14 +109,20 @@ class F1Repository(
     val preferencesStore: UserPreferencesStore = context?.let { UserPreferencesStore(it.applicationContext) }
         ?: UserPreferencesStore.forFallbackFile(
             File(System.getProperty("java.io.tmpdir") ?: ".", "user_preferences.preferences_pb")
-        )
+        ),
+    private val espnApi: EspnF1ApiService? = if (openF1Api != null) createDefaultEspnApi() else null,
+    private val espnCoreApi: EspnF1CoreApiService? = if (openF1Api != null) createDefaultEspnCoreApi() else null,
+    private val f1StaticApi: F1StaticTimingApiService? = if (openF1Api != null) createDefaultF1StaticApi() else null
 ) {
     constructor(context: Context) : this(
         context = context.applicationContext,
         jolpicaApi = createDefaultJolpicaApi(),
         openF1Api = createDefaultOpenF1Api(),
         database = F1Database.getInstance(context),
-        preferencesStore = UserPreferencesStore(context.applicationContext)
+        preferencesStore = UserPreferencesStore(context.applicationContext),
+        espnApi = createDefaultEspnApi(),
+        espnCoreApi = createDefaultEspnCoreApi(),
+        f1StaticApi = createDefaultF1StaticApi()
     )
 
     private val json: Json get() = sharedJson
@@ -858,70 +878,527 @@ class F1Repository(
     }
 
     /**
-     * Get live session state. Queries OpenF1 API concurrently when sessionKey is "latest" or numeric,
-     * using a 20s in-memory cache and returning named/offline fixtures with `isLive = false` when offline.
+     * Get live session state.
+     * Tier 1: OpenF1 API (when sessionKey is "latest" or numeric).
+     * Tier 2: Public Live Fallback (F1 Static SessionInfo.json + ESPN F1 Scoreboard & Core Stats) when OpenF1 returns 401/429/empty for "latest".
+     * Tier 3: SeedDataProvider offline fallback.
+     * Uses a 10s in-memory cache unless [forceRefresh] is true.
      */
-    suspend fun getLiveSessionState(sessionKey: String = "latest"): LiveSessionState = withContext(Dispatchers.IO) {
+    suspend fun getLiveSessionState(
+        sessionKey: String = "latest",
+        forceRefresh: Boolean = false
+    ): LiveSessionState = withContext(Dispatchers.IO) {
         val fallbackState = SeedDataProvider.getLiveSessionState(sessionKey).copy(isLive = false)
         val trimmedKey = sessionKey.trim()
-        val shouldQueryOpenF1 = trimmedKey.equals("latest", ignoreCase = true) ||
+        val shouldQueryLive = trimmedKey.equals("latest", ignoreCase = true) ||
             (trimmedKey.isNotBlank() && trimmedKey.all { it.isDigit() })
-        if (!shouldQueryOpenF1 || openF1Api == null) {
+        val hasAnyLiveApi = openF1Api != null || espnApi != null || f1StaticApi != null
+        if (!shouldQueryLive || !hasAnyLiveApi) {
             return@withContext fallbackState
         }
 
         val openF1SessionKey = if (trimmedKey.equals("latest", ignoreCase = true)) "latest" else trimmedKey
-        val cacheKey = "${System.identityHashCode(openF1Api)}_${openF1SessionKey.lowercase(Locale.ROOT)}"
+        val cacheKey = "${System.identityHashCode(openF1Api)}_${System.identityHashCode(espnApi)}_${System.identityHashCode(f1StaticApi)}_${openF1SessionKey.lowercase(Locale.ROOT)}"
         val nowMillis = System.currentTimeMillis()
-        liveSessionCache[cacheKey]?.let { cached ->
-            if ((nowMillis - cached.fetchedAtMillis) < LIVE_SESSION_CACHE_TTL_MS) {
-                return@withContext cached.state
+        if (!forceRefresh) {
+            liveSessionCache[cacheKey]?.let { cached ->
+                if ((nowMillis - cached.fetchedAtMillis) < LIVE_SESSION_CACHE_TTL_MS) {
+                    return@withContext cached.state
+                }
             }
         }
 
-        try {
-            val fetched = coroutineScope {
-                val sessionsDeferred = async { safeSuspendCall { openF1Api.getSessions(sessionKey = openF1SessionKey) } }
-                val weatherDeferred = async { safeSuspendCall { openF1Api.getWeather(openF1SessionKey) } }
-                val raceControlDeferred = async { safeSuspendCall { openF1Api.getRaceControl(openF1SessionKey) } }
-                val driversDeferred = async { safeSuspendCall { openF1Api.getDrivers(openF1SessionKey) } }
-                val positionsDeferred = async { safeSuspendCall { openF1Api.getPositions(openF1SessionKey) } }
-                val intervalsDeferred = async { safeSuspendCall { openF1Api.getIntervals(openF1SessionKey) } }
-                val lapsDeferred = async { safeSuspendCall { openF1Api.getLaps(openF1SessionKey) } }
-                val stintsDeferred = async { safeSuspendCall { openF1Api.getStints(openF1SessionKey) } }
-                val teamRadioDeferred = async { safeSuspendCall { openF1Api.getTeamRadio(openF1SessionKey) } }
-                val overtakesDeferred = async { safeSuspendCall { openF1Api.getOvertakes(openF1SessionKey) } }
+        // Tier 1: OpenF1
+        if (openF1Api != null) {
+            try {
+                val sessionsResult = safeSuspendCall { openF1Api.getSessions(sessionKey = openF1SessionKey) }
+                val shouldFetchDetails = sessionsResult != null || openF1SessionKey != "latest"
+                if (shouldFetchDetails) {
+                    val fetched = coroutineScope {
+                        val weatherDeferred = async { safeSuspendCall { openF1Api.getWeather(openF1SessionKey) } }
+                        val raceControlDeferred = async { safeSuspendCall { openF1Api.getRaceControl(openF1SessionKey) } }
+                        val driversDeferred = async { safeSuspendCall { openF1Api.getDrivers(openF1SessionKey) } }
+                        val positionsDeferred = async { safeSuspendCall { openF1Api.getPositions(openF1SessionKey) } }
+                        val intervalsDeferred = async { safeSuspendCall { openF1Api.getIntervals(openF1SessionKey) } }
+                        val lapsDeferred = async { safeSuspendCall { openF1Api.getLaps(openF1SessionKey) } }
+                        val stintsDeferred = async { safeSuspendCall { openF1Api.getStints(openF1SessionKey) } }
+                        val teamRadioDeferred = async { safeSuspendCall { openF1Api.getTeamRadio(openF1SessionKey) } }
+                        val overtakesDeferred = async { safeSuspendCall { openF1Api.getOvertakes(openF1SessionKey) } }
 
-                OpenF1LiveFetchBundle(
-                    sessions = sessionsDeferred.await().orEmpty(),
-                    weather = weatherDeferred.await().orEmpty(),
-                    raceControl = raceControlDeferred.await().orEmpty(),
-                    drivers = driversDeferred.await().orEmpty(),
-                    positions = positionsDeferred.await().orEmpty(),
-                    intervals = intervalsDeferred.await().orEmpty(),
-                    laps = lapsDeferred.await().orEmpty(),
-                    stints = stintsDeferred.await().orEmpty(),
-                    teamRadio = teamRadioDeferred.await().orEmpty(),
-                    overtakes = overtakesDeferred.await().orEmpty()
-                )
+                        OpenF1LiveFetchBundle(
+                            sessions = sessionsResult.orEmpty(),
+                            weather = weatherDeferred.await().orEmpty(),
+                            raceControl = raceControlDeferred.await().orEmpty(),
+                            drivers = driversDeferred.await().orEmpty(),
+                            positions = positionsDeferred.await().orEmpty(),
+                            intervals = intervalsDeferred.await().orEmpty(),
+                            laps = lapsDeferred.await().orEmpty(),
+                            stints = stintsDeferred.await().orEmpty(),
+                            teamRadio = teamRadioDeferred.await().orEmpty(),
+                            overtakes = overtakesDeferred.await().orEmpty()
+                        )
+                    }
+
+                    if (!fetched.isEmpty()) {
+                        val mappedState = mapOpenF1BundleToLiveState(fetched, fallbackState)
+                        liveSessionCache[cacheKey] = CachedLiveSessionEntry(
+                            state = mappedState,
+                            fetchedAtMillis = System.currentTimeMillis()
+                        )
+                        return@withContext mappedState
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // fall through to Tier 2 public fallback
             }
-
-            if (fetched.isEmpty()) {
-                return@withContext fallbackState
-            }
-
-            val mappedState = mapOpenF1BundleToLiveState(fetched, fallbackState)
-            liveSessionCache[cacheKey] = CachedLiveSessionEntry(
-                state = mappedState,
-                fetchedAtMillis = System.currentTimeMillis()
-            )
-            return@withContext mappedState
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // fall through to fallbackState
         }
+
+        // Tier 2: Public Live Fallback (F1 Static SessionInfo.json + ESPN F1 Scoreboard & Core Stats)
+        if (openF1SessionKey == "latest" && (espnApi != null || f1StaticApi != null)) {
+            try {
+                val publicState = fetchLiveSessionFromPublicFallback(fallbackState)
+                if (publicState != null) {
+                    liveSessionCache[cacheKey] = CachedLiveSessionEntry(
+                        state = publicState,
+                        fetchedAtMillis = System.currentTimeMillis()
+                    )
+                    return@withContext publicState
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // fall through to Tier 3 seed fallback
+            }
+        }
+
+        // Tier 3: Offline seed fallback
         fallbackState
+    }
+
+    private suspend fun fetchLiveSessionFromPublicFallback(
+        fallbackState: LiveSessionState
+    ): LiveSessionState? {
+        val (f1Info, scoreboard) = coroutineScope {
+            val f1Deferred = async {
+                safeSuspendCall { f1StaticApi?.getSessionInfo()?.use { parseSessionInfo(it.string()) } }
+            }
+            val espnDeferred = async {
+                safeSuspendCall { espnApi?.getScoreboard() }
+            }
+            f1Deferred.await() to espnDeferred.await()
+        }
+
+        val events = scoreboard?.events.orEmpty()
+        if (f1Info == null && events.isEmpty()) {
+            return null
+        }
+
+        val selectedEvent = events.firstOrNull { event ->
+            event.competitions.any { isEspnCompetitionLive(it) }
+        } ?: events.firstOrNull()
+
+        val selectedComp = selectedEvent?.let { selectBestEspnCompetition(it, f1Info) }
+
+        if (selectedEvent != null && selectedComp != null) {
+            return buildEspnLiveSessionState(selectedEvent, selectedComp, f1Info, fallbackState)
+        }
+
+        if (f1Info != null) {
+            val gpName = f1Info.meeting?.name?.takeIf { it.isNotBlank() }
+                ?: f1Info.meeting?.country?.name?.takeIf { it.isNotBlank() }?.let {
+                    if (it.contains("Grand Prix", ignoreCase = true)) it else "$it Grand Prix"
+                }
+                ?: fallbackState.grandPrixName
+            val sessionName = f1Info.name?.takeIf { it.isNotBlank() }
+                ?: f1Info.type?.takeIf { it.isNotBlank() }
+                ?: "Session"
+            val shortCode = deriveShortSessionCode(sessionName)
+            val rawCircuit = f1Info.meeting?.circuit?.shortName?.takeIf { it.isNotBlank() }
+                ?: f1Info.meeting?.location.orEmpty()
+            val circuitId = if (rawCircuit.isNotBlank()) {
+                lookupCircuitSpecs(rawCircuit, "$rawCircuit $gpName").circuitId
+            } else {
+                lookupCircuitSpecs("", gpName).circuitId
+            }
+            val isRace = isRaceSessionName(f1Info.type, sessionName)
+            val isFinished = isF1SessionInfoFinished(f1Info)
+            val isLive = isF1SessionInfoLive(f1Info) && !isFinished
+            val totalLaps = if (isRace) lookupCircuitSpecs(circuitId, gpName).laps else 0
+            val statusText = when {
+                isFinished -> "Finished"
+                isLive -> "LIVE"
+                !f1Info.sessionStatus.isNullOrBlank() -> f1Info.sessionStatus
+                else -> ""
+            }
+            val timeRemaining = when {
+                isFinished -> "Final"
+                isLive -> "LIVE"
+                else -> ""
+            }
+
+            return LiveSessionState(
+                grandPrixName = gpName,
+                sessionName = sessionName,
+                shortSessionCode = shortCode,
+                timeRemaining = timeRemaining,
+                bestLapDriverCode = "",
+                bestLapTime = "",
+                carsOnTrack = 0,
+                trackStatusText = "Track Clear",
+                circuitId = circuitId,
+                drivers = emptyList(),
+                isLive = isLive,
+                sessionKey = f1Info.key.takeIf { it > 0 }?.toString() ?: "",
+                isRaceSession = isRace,
+                isFinished = isFinished,
+                currentLap = 0,
+                totalLaps = totalLaps,
+                sessionStatusText = statusText
+            )
+        }
+
+        return null
+    }
+
+    private suspend fun buildEspnLiveSessionState(
+        event: EspnEventDto,
+        comp: EspnCompetitionDto,
+        f1Info: F1SessionInfoDto?,
+        fallbackState: LiveSessionState
+    ): LiveSessionState {
+        val espnLive = isEspnCompetitionLive(comp)
+        val espnFinished = comp.status?.type?.completed == true ||
+            comp.status?.type?.name.equals("STATUS_FINAL", ignoreCase = true)
+
+        val isFinished: Boolean
+        val isLive: Boolean
+        if (f1Info != null && doesF1InfoMatchEvent(f1Info, event, comp)) {
+            if (isF1SessionInfoFinished(f1Info)) {
+                isLive = false
+                isFinished = true
+            } else if (isF1SessionInfoLive(f1Info) && !espnFinished) {
+                isLive = true
+                isFinished = false
+            } else {
+                isFinished = espnFinished
+                isLive = espnLive && !espnFinished
+            }
+        } else {
+            isFinished = espnFinished
+            isLive = espnLive && !espnFinished
+        }
+
+        val grandPrixName = event.name.takeIf { it.isNotBlank() }
+            ?: event.shortName.takeIf { it.isNotBlank() }
+            ?: f1Info?.meeting?.name?.takeIf { it.isNotBlank() }
+            ?: fallbackState.grandPrixName
+
+        val sessionName = comp.type?.text?.takeIf { it.isNotBlank() }
+            ?: comp.type?.abbreviation?.takeIf { it.isNotBlank() }
+            ?: f1Info?.name?.takeIf { it.isNotBlank() }
+            ?: "Session"
+
+        val shortSessionCode = deriveShortSessionCode(
+            comp.type?.text?.takeIf { it.isNotBlank() }
+                ?: comp.type?.abbreviation?.takeIf { it.isNotBlank() }
+                ?: sessionName
+        )
+
+        val isRaceSession = isRaceSessionName(comp.type?.abbreviation, sessionName)
+
+        val circuitRaw = event.circuit?.fullName.orEmpty()
+        val circuitContext = listOfNotNull(
+            event.name,
+            event.circuit?.address?.city,
+            event.circuit?.address?.country,
+            f1Info?.meeting?.circuit?.shortName,
+            f1Info?.meeting?.location
+        ).joinToString(" ")
+        val circuitSpecs = lookupCircuitSpecs(circuitRaw, circuitContext)
+        val circuitId = circuitSpecs.circuitId
+        val totalLaps = if (isRaceSession) circuitSpecs.laps else 0
+
+        val sortedCompetitors = comp.competitors.sortedBy {
+            if (it.order > 0) it.order else Int.MAX_VALUE
+        }
+
+        val favoriteDriverCode = safeSuspendCall {
+            preferencesStore.preferencesFlow.first().favoriteDriverCode
+        }?.trim()?.uppercase(Locale.ROOT)?.ifBlank { "LEC" } ?: "LEC"
+
+        val seedDrivers = SeedDataProvider.getDriverStandings2026()
+        val resolvedIdentities = sortedCompetitors.associate { competitor ->
+            val fullName = competitor.athlete?.fullName?.takeIf { it.isNotBlank() }
+                ?: competitor.athlete?.displayName?.takeIf { it.isNotBlank() }
+                ?: competitor.athlete?.shortName?.takeIf { it.isNotBlank() }
+                ?: "Driver #${competitor.id}"
+            val shortName = competitor.athlete?.shortName.orEmpty()
+            competitor.id to resolveDriverIdentity(fullName, shortName, seedDrivers)
+        }
+
+        val statsByCompetitorId = mutableMapOf<String, Map<String, String>>()
+        for (competitor in sortedCompetitors) {
+            if (competitor.statistics.isNotEmpty()) {
+                statsByCompetitorId[competitor.id] = competitor.statistics
+                    .filter { it.name.isNotBlank() }
+                    .associate { it.name to it.displayValue }
+            }
+        }
+
+        if (espnCoreApi != null && event.id.isNotBlank() && comp.id.isNotBlank()) {
+            val topTen = sortedCompetitors.take(10)
+            val favCompetitors = sortedCompetitors.filter { c ->
+                resolvedIdentities[c.id]?.first?.equals(favoriteDriverCode, ignoreCase = true) == true
+            }
+            val statsTargets = (topTen + favCompetitors)
+                .distinctBy { it.id }
+                .filter { it.id.isNotBlank() }
+
+            if (statsTargets.isNotEmpty()) {
+                val coreResults = coroutineScope {
+                    statsTargets.map { competitor ->
+                        async {
+                            val response = safeSuspendCall {
+                                espnCoreApi.getCompetitorStatistics(event.id, comp.id, competitor.id)
+                            }
+                            competitor.id to response
+                        }
+                    }.awaitAll()
+                }
+                for ((compId, statsResp) in coreResults) {
+                    val flatStats = statsResp?.splits?.categories
+                        ?.flatMap { it.stats }
+                        ?.filter { it.name.isNotBlank() }
+                        ?.associate { it.name to it.displayValue }
+                        .orEmpty()
+                    if (flatStats.isNotEmpty()) {
+                        val merged = statsByCompetitorId[compId].orEmpty().toMutableMap()
+                        merged.putAll(flatStats)
+                        statsByCompetitorId[compId] = merged
+                    }
+                }
+            }
+        }
+
+        val mappedDrivers = sortedCompetitors.mapIndexed { idx, competitor ->
+            val stats = statsByCompetitorId[competitor.id].orEmpty()
+            val pos = competitor.order.takeIf { it > 0 }
+                ?: stats["place"]?.toIntOrNull()?.takeIf { it > 0 }
+                ?: (idx + 1)
+            val fullName = competitor.athlete?.fullName?.takeIf { it.isNotBlank() }
+                ?: competitor.athlete?.displayName?.takeIf { it.isNotBlank() }
+                ?: competitor.athlete?.shortName?.takeIf { it.isNotBlank() }
+                ?: "Driver #$pos"
+            val (code, team) = resolvedIdentities[competitor.id]
+                ?: resolveDriverIdentity(fullName, competitor.athlete?.shortName.orEmpty(), seedDrivers)
+
+            val gapToLeader = if (pos == 1) {
+                "Leader"
+            } else {
+                stats["behindTime"]?.trim()?.takeIf {
+                    it.isNotBlank() && it != "0" && it != "0.000"
+                } ?: "—"
+            }
+
+            val lapOrTotalTime = stats["totalTime"]?.trim()?.takeIf {
+                it.isNotBlank() && it != "0.000"
+            } ?: "—"
+
+            LiveDriverTiming(
+                position = pos,
+                code = code,
+                fullName = fullName,
+                team = team,
+                bestLapTime = lapOrTotalTime,
+                lastLapTime = lapOrTotalTime,
+                gapToLeader = gapToLeader,
+                intervalToAhead = if (pos == 1) "Leader" else "—",
+                isOverallBest = pos == 1 && lapOrTotalTime != "—",
+                isInPit = false,
+                isOutLap = false,
+                tyreCompound = TyreCompound.MEDIUM,
+                tyreAgeLaps = 0,
+                sector1Status = SectorStatus.INACTIVE,
+                sector2Status = SectorStatus.INACTIVE,
+                sector3Status = SectorStatus.INACTIVE,
+                sector1Time = "—",
+                sector2Time = "—",
+                sector3Time = "—",
+                trackProgress = ((idx + 1).toFloat() / (sortedCompetitors.size + 1).coerceAtLeast(2).toFloat())
+            )
+        }
+
+        val maxStatsLaps = statsByCompetitorId.values
+            .mapNotNull { it["lapsCompleted"]?.trim()?.toIntOrNull() }
+            .maxOrNull() ?: 0
+        val currentLap = maxOf(comp.status?.period ?: 0, maxStatsLaps)
+
+        val statusName = comp.status?.type?.name?.uppercase(Locale.ROOT).orEmpty()
+        val trackStatusText = when (statusName) {
+            "STATUS_RED_FLAG" -> "Red Flag"
+            "STATUS_RAIN_DELAY", "STATUS_DELAYED" -> "Delayed"
+            else -> "Track Clear"
+        }
+
+        val sessionStatusText = when {
+            isFinished -> "Finished"
+            isLive -> "LIVE"
+            comp.status?.type?.shortDetail?.isNotBlank() == true -> comp.status.type.shortDetail
+            comp.status?.type?.description?.isNotBlank() == true -> comp.status.type.description
+            else -> ""
+        }
+
+        val timeRemaining = when {
+            isFinished -> "Final"
+            isLive && isRaceSession && currentLap > 0 && totalLaps > 0 -> "Lap $currentLap/$totalLaps"
+            isLive && comp.status?.displayClock?.isNotBlank() == true && comp.status.displayClock != "0:00" ->
+                comp.status.displayClock
+            isLive -> "LIVE"
+            comp.status?.type?.shortDetail?.isNotBlank() == true -> comp.status.type.shortDetail
+            else -> ""
+        }
+
+        val bestDriver = mappedDrivers.firstOrNull()
+        val sessionKey = f1Info?.key?.takeIf { it > 0 }?.toString()
+            ?: comp.id.takeIf { it.isNotBlank() }
+            ?: event.id
+
+        return LiveSessionState(
+            grandPrixName = grandPrixName,
+            sessionName = sessionName,
+            shortSessionCode = shortSessionCode,
+            timeRemaining = timeRemaining,
+            bestLapDriverCode = bestDriver?.code ?: "",
+            bestLapTime = bestDriver?.bestLapTime?.takeIf { it != "—" } ?: "",
+            carsOnTrack = mappedDrivers.size,
+            trackStatusText = trackStatusText,
+            circuitId = circuitId,
+            drivers = mappedDrivers,
+            isLive = isLive,
+            sessionKey = sessionKey,
+            isRaceSession = isRaceSession,
+            isFinished = isFinished,
+            currentLap = currentLap,
+            totalLaps = totalLaps,
+            sessionStatusText = sessionStatusText
+        )
+    }
+
+    private fun selectBestEspnCompetition(
+        event: EspnEventDto,
+        f1Info: F1SessionInfoDto?
+    ): EspnCompetitionDto? {
+        val competitions = event.competitions
+        if (competitions.isEmpty()) return null
+
+        // 1. Currently live competition
+        competitions.firstOrNull { isEspnCompetitionLive(it) }?.let { return it }
+
+        // 2. If F1 SessionInfo indicates a live session, match by session type/name
+        if (f1Info != null && isF1SessionInfoLive(f1Info)) {
+            val f1SessionRaw = f1Info.name?.takeIf { it.isNotBlank() } ?: f1Info.type.orEmpty()
+            val f1Code = deriveShortSessionCode(f1SessionRaw)
+            competitions.firstOrNull { comp ->
+                val compRaw = comp.type?.text?.takeIf { it.isNotBlank() } ?: comp.type?.abbreviation.orEmpty()
+                compRaw.isNotBlank() && deriveShortSessionCode(compRaw) == f1Code
+            }?.let { return it }
+        }
+
+        // 3. Last competition that is completed or has competitors
+        competitions.lastOrNull { comp ->
+            comp.status?.type?.completed == true || comp.competitors.isNotEmpty()
+        }?.let { return it }
+
+        // 4. First competition
+        return competitions.firstOrNull()
+    }
+
+    private fun isEspnCompetitionLive(comp: EspnCompetitionDto): Boolean {
+        val statusType = comp.status?.type ?: return false
+        if (statusType.state.equals("in", ignoreCase = true)) return true
+        return statusType.name.uppercase(Locale.ROOT) in LIVE_ESPN_STATUSES
+    }
+
+    private fun isF1SessionInfoFinished(info: F1SessionInfoDto?): Boolean {
+        val status = info?.sessionStatus?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return status == "finished" || status == "finalised" || status == "finalized" || status == "ends"
+    }
+
+    private fun isF1SessionInfoLive(info: F1SessionInfoDto?): Boolean {
+        if (info == null || isF1SessionInfoFinished(info)) return false
+        val status = info.sessionStatus?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return status == "started" || status == "active" || status == "live" || status == "aborted"
+    }
+
+    private fun doesF1InfoMatchEvent(
+        f1Info: F1SessionInfoDto,
+        event: EspnEventDto,
+        comp: EspnCompetitionDto
+    ): Boolean {
+        val f1SessionRaw = f1Info.name?.takeIf { it.isNotBlank() } ?: f1Info.type.orEmpty()
+        val compSessionRaw = comp.type?.text?.takeIf { it.isNotBlank() } ?: comp.type?.abbreviation.orEmpty()
+        if (f1SessionRaw.isNotBlank() && compSessionRaw.isNotBlank()) {
+            if (deriveShortSessionCode(f1SessionRaw) != deriveShortSessionCode(compSessionRaw)) {
+                return false
+            }
+        }
+        val f1LocationTokens = listOfNotNull(
+            f1Info.meeting?.name,
+            f1Info.meeting?.country?.name,
+            f1Info.meeting?.location,
+            f1Info.meeting?.circuit?.shortName
+        ).map { it.lowercase(Locale.ROOT).trim() }.filter { it.length >= 3 }
+        if (f1LocationTokens.isEmpty()) return true
+
+        val eventHaystack = listOfNotNull(
+            event.name,
+            event.shortName,
+            event.circuit?.fullName,
+            event.circuit?.address?.city,
+            event.circuit?.address?.country
+        ).joinToString(" ").lowercase(Locale.ROOT)
+
+        return f1LocationTokens.any { token -> eventHaystack.contains(token) }
+    }
+
+    private fun resolveDriverIdentity(
+        fullName: String,
+        shortName: String,
+        seedDrivers: List<DriverStanding>
+    ): Pair<String, F1TeamId> {
+        val normalizedFull = fullName.trim().lowercase(Locale.ROOT)
+        val lastNameToken = fullName.trim().substringAfterLast(' ', "").lowercase(Locale.ROOT)
+
+        val matched = seedDrivers.firstOrNull { d ->
+            d.fullName.equals(fullName.trim(), ignoreCase = true)
+        } ?: seedDrivers.firstOrNull { d ->
+            lastNameToken.isNotBlank() && d.lastName.lowercase(Locale.ROOT) == lastNameToken
+        } ?: seedDrivers.firstOrNull { d ->
+            normalizedFull.isNotBlank() && (
+                normalizedFull.contains(d.lastName.lowercase(Locale.ROOT)) && d.lastName.length >= 3
+                )
+        }
+
+        if (matched != null) {
+            return matched.code to matched.team
+        }
+
+        val fallbackSource = lastNameToken.ifBlank {
+            shortName.trim().substringAfterLast(' ', shortName.trim())
+        }.replace(Regex("[^A-Za-z]"), "")
+        val fallbackCode = fallbackSource.take(3).uppercase(Locale.ROOT).ifBlank { "DRV" }
+        return fallbackCode to F1TeamId.OTHER
+    }
+
+    private fun isRaceSessionName(sessionType: String?, sessionName: String?): Boolean {
+        if (sessionType?.trim().equals("Race", ignoreCase = true)) return true
+        val lowerName = sessionName?.lowercase(Locale.ROOT)?.trim().orEmpty()
+        if (lowerName.contains("qualifying") || lowerName.contains("shootout") || lowerName.contains("practice")) {
+            return false
+        }
+        return lowerName.contains("race") || lowerName.contains("sprint")
     }
 
     private data class OpenF1LiveFetchBundle(
@@ -957,10 +1434,17 @@ class F1Repository(
         val nowInstant = Instant.now()
         val startInstant = sessionDto?.dateStart?.let { parseIsoInstant(it) }
         val endInstant = sessionDto?.dateEnd?.let { parseIsoInstant(it) }
+        val isFinished = (endInstant != null && nowInstant.isAfter(endInstant)) ||
+            bundle.raceControl.any {
+                it.message.contains("CHEQUERED", ignoreCase = true) ||
+                    it.message.contains("CHECKERED", ignoreCase = true) ||
+                    it.message.contains("SESSION FINISHED", ignoreCase = true)
+            }
         val isLive = startInstant != null && endInstant != null &&
-            !nowInstant.isBefore(startInstant) && !nowInstant.isAfter(endInstant)
+            !nowInstant.isBefore(startInstant) && !nowInstant.isAfter(endInstant) && !isFinished
 
         val timeRemaining = when {
+            isFinished -> "Final"
             isLive -> {
                 val secs = Duration.between(nowInstant, endInstant!!).seconds.coerceAtLeast(0)
                 val hours = secs / 3600
@@ -970,7 +1454,6 @@ class F1Repository(
                 else String.format(Locale.ROOT, "%d:%02d", mins, remSecs)
             }
             startInstant != null && nowInstant.isBefore(startInstant) -> "Starts soon"
-            endInstant != null && nowInstant.isAfter(endInstant) -> "Final"
             else -> fallbackState.timeRemaining
         }
 
@@ -1102,6 +1585,17 @@ class F1Repository(
             if (raw.isNotBlank()) lookupCircuitSpecs(raw, raw).circuitId else fallbackState.circuitId
         } ?: fallbackState.circuitId
 
+        val sessionKey = sessionDto?.sessionKey?.takeIf { it > 0 }?.toString() ?: ""
+        val isRaceSession = isRaceSessionName(sessionDto?.sessionType, sessionName)
+        val currentLap = bundle.laps.maxOfOrNull { it.lapNumber } ?: 0
+        val totalLaps = if (isRaceSession) lookupCircuitSpecs(circuitId, grandPrixName).laps else 0
+        val sessionStatusText = when {
+            isFinished -> "Finished"
+            isLive -> "LIVE"
+            startInstant != null && nowInstant.isBefore(startInstant) -> "Starts soon"
+            else -> ""
+        }
+
         return LiveSessionState(
             grandPrixName = grandPrixName,
             sessionName = sessionName,
@@ -1121,7 +1615,13 @@ class F1Repository(
             raceControlMessages = enrichedMessages,
             overtakes = mappedOvertakes,
             weather = enrichedWeather,
-            isLive = isLive
+            isLive = isLive,
+            sessionKey = sessionKey,
+            isRaceSession = isRaceSession,
+            isFinished = isFinished,
+            currentLap = currentLap,
+            totalLaps = totalLaps,
+            sessionStatusText = sessionStatusText
         )
     }
 
@@ -1268,14 +1768,14 @@ class F1Repository(
     }
 
     private fun deriveShortSessionCode(sessionName: String): String {
-        val lower = sessionName.lowercase(Locale.ROOT)
+        val lower = sessionName.lowercase(Locale.ROOT).trim()
         return when {
             lower.contains("practice 1") || lower == "fp1" -> "FP1"
             lower.contains("practice 2") || lower == "fp2" -> "FP2"
             lower.contains("practice 3") || lower == "fp3" -> "FP3"
-            lower.contains("sprint qualifying") || lower.contains("shootout") -> "SQ"
-            lower.contains("sprint") -> "SPR"
-            lower.contains("qualifying") -> "Q"
+            lower.contains("sprint qualifying") || lower.contains("shootout") || lower == "sq" -> "SQ"
+            lower.contains("sprint") || lower == "sr" || lower == "spr" -> "SPR"
+            lower.contains("qualifying") || lower == "qual" || lower == "quali" || lower == "q" -> "Q"
             lower.contains("race") -> "RACE"
             else -> sessionName.take(4).uppercase(Locale.ROOT)
         }
@@ -1485,7 +1985,38 @@ class F1Repository(
             }
         }
 
-        private const val LIVE_SESSION_CACHE_TTL_MS = 20_000L
+        val sharedEspnApi: EspnF1ApiService? by lazy {
+            try {
+                EspnF1ApiService.create(sharedOkHttpClient)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        val sharedEspnCoreApi: EspnF1CoreApiService? by lazy {
+            try {
+                EspnF1CoreApiService.create(sharedOkHttpClient)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        val sharedF1StaticApi: F1StaticTimingApiService? by lazy {
+            try {
+                F1StaticTimingApiService.create(sharedOkHttpClient)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        private const val LIVE_SESSION_CACHE_TTL_MS = 10_000L
+
+        private val LIVE_ESPN_STATUSES = setOf(
+            "STATUS_IN_PROGRESS",
+            "STATUS_DELAYED",
+            "STATUS_RAIN_DELAY",
+            "STATUS_RED_FLAG"
+        )
 
         private data class CachedLiveSessionEntry(
             val state: LiveSessionState,
