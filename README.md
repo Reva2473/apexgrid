@@ -4,7 +4,7 @@ A native Android application and Jetpack Glance home-screen widget suite built w
 
 ## Download APK
 
-- **Latest Installable Android APK (`v2.1.0`)**: [Download `ApexGrid-v2.1.0.apk`](releases/ApexGrid-v2.1.0.apk) (or via [Direct Download](https://github.com/Reva2473/f1widget/raw/main/releases/ApexGrid-v2.1.0.apk))
+- **Latest Installable Android APK (`v2.2.0`)**: [Download `ApexGrid-v2.2.0.apk`](releases/ApexGrid-v2.2.0.apk) (or via [Direct Download](https://github.com/Reva2473/f1widget/raw/main/releases/ApexGrid-v2.2.0.apk))
 - Requires Android 8.0 (API 26) or newer. Enable "Install unknown apps" on your device to sideload.
 
 ## Key Features
@@ -50,16 +50,18 @@ A native Android application and Jetpack Glance home-screen widget suite built w
 - **Team Colour Accent**: Dynamically tunes the app's primary accent and top radial header glow to match your chosen constructor (`Ferrari`, `Mercedes`, `McLaren`, `Red Bull`, `Aston Martin`, `Alpine`, `Williams`, `Racing Bulls`, `Haas`, `Kick Sauber`, `Cadillac`).
 - **Data Sources & Offline Storage**:
   - **Jolpica-F1 API** (`https://api.jolpi.ca/ergast/f1/`) for 1950–2026 historical seasons, schedules, standings, results, qualifying, and pit stops.
-  - **OpenF1 API** (`https://api.openf1.org/v1/`) for live timing, car positions, tyre stints, team radio, race control, overtakes, and weather.
+  - **OpenF1 API** (`https://api.openf1.org/v1/`) with automatic public fallback to **Formula 1 LiveTiming `SessionInfo`** + **ESPN F1 Live Scoreboard & Competitor Stats** for uninterrupted real-time positions, lap counts, and split times even during live session windows.
   - **JSON File Cache (`F1Database` / `F1Dao`)**: Disk-backed JSON files stored under `filesDir/f1_offline_cache` (`standings_*.json`, `schedule_*.json`, `race_result_*.json`) with atomic writes (`*.tmp` + `Files.move`), mutex synchronization, and a 6-hour TTL (`DEFAULT_TTL_MS`).
   - **Jetpack `DataStore` (`UserPreferencesStore`)**: Persists user preferences (`user_preferences.preferences_pb`) and explicit `reminder_session_keys` in atomic transactions.
   - **Pre-Seeded Replay Engine (`SeedDataProvider`)**: Powers offline mode and live timing simulation without poisoning the live API cache.
-- **Background Refresh & Session Reminders**:
-  - **WorkManager (`WidgetRefreshWorker` / `WidgetRefreshScheduler`)**: Runs 30-minute periodic and immediate refreshes across all 8 Glance widgets, warming live session data during active race windows.
-  - **AlarmManager & Notifications (`SessionReminderScheduler` / `SessionReminderReceiver`)**: Schedules `setAndAllowWhileIdle` alarms 15 minutes before sessions on channel `apexgrid_session_reminders`, checks `POST_NOTIFICATIONS` on Android 13+, and resyncs alarms on `BOOT_COMPLETED`.
+- **Real-Time Auto-Updates, Persistent Live Race Notification & Session Reminders**:
+  - **Foreground Real-Time Polling (`MainViewModel`)**: Automatically polls live timing every 12 seconds during active sessions (20s in session windows, 60s idle) and auto-refreshes standings, results, and widgets when a race finishes.
+  - **Persistent Live Race Notification (`LiveRaceForegroundService` / `LiveRaceNotificationFormatter`)**: Automatically starts when a Grand Prix or Sprint Race begins, showing a live persistent notification with the Top 3 + split times and your favourite driver's position & split time (omitted when they are already in the Top 3). Clears automatically at the checkered flag and posts a race-finish summary notification.
+  - **WorkManager (`WidgetRefreshWorker` / `WidgetRefreshScheduler`)**: Runs 15-minute periodic and immediate refreshes across all 8 Glance widgets, detecting live races and warming post-race standings/results automatically in the background.
+  - **AlarmManager & Notifications (`SessionReminderScheduler` / `SessionReminderReceiver`)**: Schedules `setAndAllowWhileIdle` alarms 15 minutes before sessions (`apexgrid_session_reminders`) and at race start to launch live race tracking, checks `POST_NOTIFICATIONS` on Android 13+, and resyncs alarms on `BOOT_COMPLETED`.
 
 ## Build, Permissions & CI
-- **Manifest Permissions (`AndroidManifest.xml`)**: `INTERNET`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`.
+- **Manifest Permissions (`AndroidManifest.xml`)**: `INTERNET`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`.
 - **Release & CI Verification (`.github/workflows/android-ci.yml`)**: Runs `./gradlew testDebugUnitTest`, `./gradlew lintDebug`, and `./gradlew assembleDebug assembleRelease` (`release` enables `isMinifyEnabled = true` and `isShrinkResources = true` with R8/ProGuard rules in `app/proguard-rules.pro`).
 
 ## Project Structure
@@ -71,11 +73,15 @@ app/src/main/
 │   ├── data/
 │   │   ├── local/F1Database.kt
 │   │   ├── remote/JolpicaApiService.kt
+│   │   ├── remote/LiveTimingFallbackApiService.kt
 │   │   ├── remote/OpenF1ApiService.kt
 │   │   ├── repository/F1Repository.kt
 │   │   └── seed/SeedDataProvider.kt
 │   ├── domain/model/F1Models.kt
-│   ├── notifications/SessionReminderManager.kt
+│   ├── notifications/
+│   │   ├── LiveRaceForegroundService.kt
+│   │   ├── LiveRaceNotificationFormatter.kt
+│   │   └── SessionReminderManager.kt
 │   ├── ui/
 │   │   ├── MainViewModel.kt
 │   │   ├── components/
