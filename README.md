@@ -42,7 +42,7 @@
 
 <div align="center">
 
-[![Download ApexGrid v2.2.1 APK](https://img.shields.io/badge/⬇_Download_ApexGrid_v2.2.1_APK-31.6_MB-E10600?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.2.1.apk)
+[![Download ApexGrid v2.2.1 APK](https://img.shields.io/badge/⬇_Download_ApexGrid_v2.2.1_APK-4.1_MB-E10600?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.2.1.apk)
 
 </div>
 
