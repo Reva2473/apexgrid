@@ -10,28 +10,62 @@
     <!-- Live pill & Track status pill -->
     <path
         android:fillColor="#E1251B"
-        android:pathData="M16,10 H72 A4,4 0 0,1 76,14 V22 A4,4 0 0,1 72,26 H16 A4,4 0 0,1 12,22 V14 A4,4 0 0,1 16,10 Z" />
+        android:pathData="M14,8 H62 A3,3 0 0,1 65,11 V18 A3,3 0 0,1 62,21 H14 A3,3 0 0,1 11,18 V11 A3,3 0 0,1 14,8 Z" />
     <path
         android:fillColor="#103321"
-        android:pathData="M122,10 H184 A4,4 0 0,1 188,14 V22 A4,4 0 0,1 184,26 H122 A4,4 0 0,1 118,22 V14 A4,4 0 0,1 122,10 Z" />
+        android:pathData="M73,8 H134 A3,3 0 0,1 137,11 V18 A3,3 0 0,1 134,21 H73 A3,3 0 0,1 70,18 V11 A3,3 0 0,1 73,8 Z" />
     <path
         android:fillColor="#2CE580"
-        android:pathData="M126,16 H180 V20 H126 Z" />
-    <!-- Grand Prix title -->
+        android:pathData="M76,13 H131 V16 H76 Z" />
     <path
-        android:fillColor="#F5F5F7"
-        android:pathData="M12,34 H140 V44 H12 Z" />
-    <!-- Leader card -->
+        android:fillColor="#9A9AA8"
+        android:pathData="M144,13 H188 V16 H144 Z" />
+    <!-- Row 1 (P1) -->
     <path
         android:fillColor="#1E1E24"
-        android:pathData="M16,54 H184 A6,6 0 0,1 190,60 V84 A6,6 0 0,1 184,90 H16 A6,6 0 0,1 10,84 V60 A6,6 0 0,1 16,54 Z" />
+        android:pathData="M14,27 H186 A4,4 0 0,1 190,31 V43 A4,4 0 0,1 186,47 H14 A4,4 0 0,1 10,43 V31 A4,4 0 0,1 14,27 Z" />
     <path
         android:fillColor="#F5C518"
-        android:pathData="M20,64 H36 V78 H20 Z" />
+        android:pathData="M16,34 H26 V40 H16 Z" />
+    <path
+        android:fillColor="#E8002D"
+        android:pathData="M30,32 H33 V42 H30 Z" />
     <path
         android:fillColor="#F5F5F7"
-        android:pathData="M46,61 H130 V69 H46 Z" />
+        android:pathData="M38,34 H116 V40 H38 Z" />
     <path
         android:fillColor="#2CE580"
-        android:pathData="M46,75 H168 V82 H46 Z" />
+        android:pathData="M154,34 H184 V40 H154 Z" />
+    <!-- Row 2 (P2) -->
+    <path
+        android:fillColor="#1E1E24"
+        android:pathData="M14,51 H186 A4,4 0 0,1 190,55 V67 A4,4 0 0,1 186,71 H14 A4,4 0 0,1 10,67 V55 A4,4 0 0,1 14,51 Z" />
+    <path
+        android:fillColor="#D0D0D8"
+        android:pathData="M16,58 H26 V64 H16 Z" />
+    <path
+        android:fillColor="#FF8000"
+        android:pathData="M30,56 H33 V66 H30 Z" />
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M38,58 H110 V64 H38 Z" />
+    <path
+        android:fillColor="#9A9AA8"
+        android:pathData="M158,58 H184 V64 H158 Z" />
+    <!-- Row 3 (P3) -->
+    <path
+        android:fillColor="#1E1E24"
+        android:pathData="M14,75 H186 A4,4 0 0,1 190,79 V91 A4,4 0 0,1 186,95 H14 A4,4 0 0,1 10,91 V79 A4,4 0 0,1 14,75 Z" />
+    <path
+        android:fillColor="#E88D3F"
+        android:pathData="M16,82 H26 V88 H16 Z" />
+    <path
+        android:fillColor="#3671C6"
+        android:pathData="M30,80 H33 V90 H30 Z" />
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M38,82 H120 V88 H38 Z" />
+    <path
+        android:fillColor="#9A9AA8"
+        android:pathData="M158,82 H184 V88 H158 Z" />
 </vector>

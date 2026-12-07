@@ -36,6 +36,8 @@ import com.reva2473.f1widget.data.repository.F1Repository
 import com.reva2473.f1widget.domain.model.F1TeamId
 import com.reva2473.f1widget.domain.model.LiveDriverTiming
 import com.reva2473.f1widget.domain.model.LiveSessionState
+import com.reva2473.f1widget.domain.model.SessionScheduleItem
+import com.reva2473.f1widget.notifications.LiveRaceNotificationController
 import com.reva2473.f1widget.notifications.LiveRaceNotificationFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -202,6 +204,56 @@ class LiveRaceNotificationAndFallbackTest {
         assertEquals(4, content.expandedLines.size)
         assertFalse(content.summaryText.contains("★"))
         assertFalse(content.bigText.contains("★"))
+    }
+
+    @Test
+    fun trackedLiveSessions_includeRaceSprintQualifyingAndSprintQualifying_excludePractice() {
+        val race = LiveSessionState(sessionName = "Race", shortSessionCode = "RACE", isLive = true, isRaceSession = true)
+        val sprint = LiveSessionState(sessionName = "Sprint", shortSessionCode = "SPR", isLive = true, isRaceSession = true)
+        val quali = LiveSessionState(sessionName = "Qualifying", shortSessionCode = "Q", isLive = true, isRaceSession = false)
+        val qualiQ3 = LiveSessionState(sessionName = "Qualifying · Q3", shortSessionCode = "Q3", isLive = true, isRaceSession = false)
+        val sprintQuali = LiveSessionState(sessionName = "Sprint Qualifying", shortSessionCode = "SQ", isLive = true, isRaceSession = false)
+        val fp1 = LiveSessionState(sessionName = "Practice 1", shortSessionCode = "FP1", isLive = true, isRaceSession = false)
+        val fp2 = LiveSessionState(sessionName = "Free Practice 2", shortSessionCode = "FP2", isLive = true, isRaceSession = false)
+
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(race))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(sprint))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(quali))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(qualiQ3))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(sprintQuali))
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(fp1))
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(fp2))
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(quali.copy(isLive = false)))
+    }
+
+    @Test
+    fun trackedScheduleSessions_includeRaceSprintQualiAndSq_excludePractice() {
+        assertTrue(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "Race", fullName = "Race", isRace = true)))
+        assertTrue(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "Sprint", fullName = "Sprint Race")))
+        assertTrue(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "Quali", fullName = "Qualifying")))
+        assertTrue(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "SQ", fullName = "Sprint Qualifying")))
+        assertFalse(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "FP1", fullName = "Free Practice 1")))
+        assertFalse(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "FP2", fullName = "Free Practice 2")))
+        assertFalse(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "FP3", fullName = "Free Practice 3")))
+    }
+
+    @Test
+    fun ongoingNotification_formatsQualifyingWithSessionLabelAndTimeRemaining() {
+        val state = LiveSessionState(
+            grandPrixName = "Bahrain Grand Prix",
+            sessionName = "Qualifying",
+            shortSessionCode = "Q",
+            timeRemaining = "8:21",
+            drivers = sampleDrivers(),
+            isLive = true,
+            isRaceSession = false
+        )
+        val content = LiveRaceNotificationFormatter.formatOngoingRaceNotification(state, "HAM")
+        assertTrue(content.title.contains("Bahrain Grand Prix"))
+        assertTrue(content.title.contains("Qualifying"))
+        assertTrue(content.title.contains("8:21"))
+        assertTrue(content.summaryText.contains("P1 VER"))
+        assertTrue(content.summaryText.contains("★ P7 HAM"))
     }
 
     @Test

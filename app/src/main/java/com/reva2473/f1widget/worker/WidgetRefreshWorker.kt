@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -116,7 +117,18 @@ class WidgetRefreshWorker(
 
             if (liveState != null) {
                 try {
-                    LiveRaceNotificationController.syncWithLiveState(applicationContext, liveState)
+                    val favCode = try {
+                        repository.userPreferencesFlow.first().favoriteDriverCode
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                    LiveRaceNotificationController.syncWithLiveState(
+                        applicationContext,
+                        liveState,
+                        favCode
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {

@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_loading_bg"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:padding="10dp"
     tools:ignore="Overdraw">
 
     <LinearLayout
@@ -19,87 +19,169 @@
             android:layout_height="wrap_content"
             android:background="@drawable/widget_preview_badge_red"
             android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
+            android:paddingVertical="1dp"
             android:text="@string/preview_live_status"
             android:textColor="#F5F5F7"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_width="6dp"
+            android:layout_height="1dp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_preview_badge_green"
             android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
+            android:paddingVertical="1dp"
             android:text="@string/preview_live_track"
             android:textColor="#2CE580"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="@string/preview_live_gp"
+            android:textColor="@color/apex_text_secondary"
+            android:textSize="10sp" />
     </LinearLayout>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="@string/preview_live_gp"
-        android:textColor="#F5F5F7"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
         android:background="@drawable/widget_preview_elevated_bg"
-        android:baselineAligned="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="8dp">
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="2dp">
 
         <TextView
-            android:layout_width="28dp"
+            android:layout_width="22dp"
             android:layout_height="wrap_content"
             android:text="@string/preview_pos_p1"
             android:textColor="#F5C518"
-            android:textSize="13sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
-        <LinearLayout
+        <View
+            android:layout_width="3dp"
+            android:layout_height="12dp"
+            android:layout_marginEnd="6dp"
+            android:background="#E8002D" />
+
+        <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/preview_live_leader"
+            android:textColor="#F5F5F7"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/preview_live_leader"
-                android:textColor="#F5F5F7"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/preview_team_1_gap"
+            android:textColor="#2CE580"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/preview_live_laps"
-                android:textColor="#2CE580"
-                android:textSize="11sp" />
-        </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:background="@drawable/widget_preview_elevated_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="2dp">
+
+        <TextView
+            android:layout_width="22dp"
+            android:layout_height="wrap_content"
+            android:text="@string/preview_pos_p2"
+            android:textColor="#D0D0D8"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="3dp"
+            android:layout_height="12dp"
+            android:layout_marginEnd="6dp"
+            android:background="#FF8000" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/preview_podium_p2_driver"
+            android:textColor="#F5F5F7"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/preview_podium_p2_gap"
+            android:textColor="@color/apex_text_secondary"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:background="@drawable/widget_preview_elevated_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="2dp">
+
+        <TextView
+            android:layout_width="22dp"
+            android:layout_height="wrap_content"
+            android:text="@string/preview_pos_p3"
+            android:textColor="#E88D3F"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="3dp"
+            android:layout_height="12dp"
+            android:layout_marginEnd="6dp"
+            android:background="#3671C6" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/preview_podium_p3_driver"
+            android:textColor="#F5F5F7"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/preview_podium_p3_gap"
+            android:textColor="@color/apex_text_secondary"
+            android:textSize="9sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

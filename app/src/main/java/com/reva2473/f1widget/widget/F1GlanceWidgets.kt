@@ -1774,11 +1774,15 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
         provideContent {
             val size = LocalSize.current
             val isCompactWidth = size.width < 220.dp
+            val showBestLapInline = size.width >= 270.dp
+            val showLapDetail = size.height >= 220.dp
             val maxDrivers = when {
-                size.height < 130.dp -> 1
-                size.height < 190.dp -> 2
-                else -> 3
+                size.height < 135.dp -> 3
+                size.height < 165.dp -> 4
+                size.height < 220.dp -> 5
+                else -> ((size.height.value - 42f) / 34f).toInt().coerceIn(5, 8)
             }
+            val rowSpacing = if (size.height < 135.dp) 2.dp else 3.dp
             val topDrivers = liveSession.drivers.take(maxDrivers)
             val statusColor = when {
                 liveSession.trackStatusText.contains("Red", ignoreCase = true) -> palette.liveRed
@@ -1794,7 +1798,7 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                         .fillMaxSize()
                         .background(ColorProvider(palette.background))
                         .cornerRadius(16.dp)
-                        .padding(10.dp)
+                        .padding(8.dp)
                         .clickable(launchAppAction(context, "LIVE_TIMING"))
                 ) {
                     Column(modifier = GlanceModifier.fillMaxSize()) {
@@ -1806,7 +1810,7 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                                 text = "LIVE · ${liveSession.shortSessionCode}",
                                 style = TextStyle(
                                     color = ColorProvider(if (prefs.useTeamColorAccent) palette.accentText else palette.liveRed),
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -1815,7 +1819,7 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                                 modifier = GlanceModifier
                                     .background(ColorProvider(palette.surfaceElevated))
                                     .cornerRadius(4.dp)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = if (isCompactWidth) {
@@ -1826,7 +1830,7 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                                     maxLines = 1,
                                     style = TextStyle(
                                         color = ColorProvider(statusColor),
-                                        fontSize = 10.sp,
+                                        fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
@@ -1839,13 +1843,13 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                                     modifier = GlanceModifier.defaultWeight(),
                                     style = TextStyle(
                                         color = ColorProvider(palette.textSecondary),
-                                        fontSize = 10.sp
+                                        fontSize = 9.sp
                                     )
                                 )
                             }
                         }
 
-                        Spacer(modifier = GlanceModifier.height(6.dp))
+                        Spacer(modifier = GlanceModifier.height(4.dp))
 
                         if (topDrivers.isEmpty()) {
                             Box(
@@ -1867,46 +1871,88 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                         } else {
                             Column(modifier = GlanceModifier.fillMaxWidth()) {
                                 topDrivers.forEachIndexed { index, driver ->
+                                    val posColor = when (driver.position) {
+                                        1 -> palette.gold
+                                        2 -> palette.silver
+                                        3 -> palette.bronze
+                                        else -> palette.textPrimary
+                                    }
+                                    val teamColor = Color(driver.team.colorHex)
+                                    val gapText = if (driver.position == 1) {
+                                        if (isCompactWidth) "LDR" else "LEADER"
+                                    } else {
+                                        driver.gapToLeader
+                                    }
+
                                     Box(
                                         modifier = GlanceModifier
                                             .fillMaxWidth()
-                                            .padding(bottom = if (index < topDrivers.lastIndex) 3.dp else 0.dp)
+                                            .padding(bottom = if (index < topDrivers.lastIndex) rowSpacing else 0.dp)
                                     ) {
                                         Row(
                                             modifier = GlanceModifier
                                                 .fillMaxWidth()
                                                 .background(ColorProvider(palette.surfaceElevated))
                                                 .cornerRadius(6.dp)
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                .padding(
+                                                    horizontal = 6.dp,
+                                                    vertical = if (showLapDetail) 3.dp else 2.dp
+                                                ),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
                                                 text = "P${driver.position}",
                                                 style = TextStyle(
-                                                    color = ColorProvider(if (driver.position == 1) palette.gold else palette.textPrimary),
-                                                    fontSize = 11.sp,
+                                                    color = ColorProvider(posColor),
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             )
-                                            Spacer(modifier = GlanceModifier.width(6.dp))
-                                            DriverAvatar(
-                                                driverCode = driver.code,
-                                                size = 20.dp,
-                                                palette = palette
-                                            )
-                                            Spacer(modifier = GlanceModifier.width(6.dp))
+                                            Spacer(modifier = GlanceModifier.width(5.dp))
+                                            Box(
+                                                modifier = GlanceModifier
+                                                    .width(3.dp)
+                                                    .height(if (showLapDetail) 16.dp else 12.dp)
+                                                    .background(ColorProvider(teamColor))
+                                                    .cornerRadius(1.dp)
+                                            ) {}
+                                            Spacer(modifier = GlanceModifier.width(5.dp))
+                                            if (!isCompactWidth) {
+                                                DriverAvatar(
+                                                    driverCode = driver.code,
+                                                    size = if (showLapDetail) 18.dp else 16.dp,
+                                                    palette = palette
+                                                )
+                                                Spacer(modifier = GlanceModifier.width(5.dp))
+                                            }
                                             Column(modifier = GlanceModifier.defaultWeight()) {
                                                 Text(
                                                     text = if (isCompactWidth) driver.code else "${driver.code} · ${driver.fullName}",
                                                     maxLines = 1,
                                                     style = TextStyle(
                                                         color = ColorProvider(palette.textPrimary),
-                                                        fontSize = 11.sp,
+                                                        fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 )
+                                                if (showLapDetail) {
+                                                    Text(
+                                                        text = "BEST: ${driver.bestLapTime} · LAST: ${driver.lastLapTime}",
+                                                        maxLines = 1,
+                                                        style = TextStyle(
+                                                            color = ColorProvider(palette.textSecondary),
+                                                            fontSize = 8.sp
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                            if (!showLapDetail && showBestLapInline &&
+                                                driver.bestLapTime.isNotBlank() &&
+                                                driver.bestLapTime != "—"
+                                            ) {
+                                                Spacer(modifier = GlanceModifier.width(4.dp))
                                                 Text(
-                                                    text = "BEST: ${driver.bestLapTime} · LAST: ${driver.lastLapTime}",
+                                                    text = driver.bestLapTime,
                                                     maxLines = 1,
                                                     style = TextStyle(
                                                         color = ColorProvider(palette.textSecondary),
@@ -1914,17 +1960,16 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                                                     )
                                                 )
                                             }
-                                            if (!isCompactWidth) {
-                                                Spacer(modifier = GlanceModifier.width(4.dp))
-                                                Text(
-                                                    text = if (driver.position == 1) "LEADER" else driver.gapToLeader,
-                                                    style = TextStyle(
-                                                        color = ColorProvider(if (driver.position == 1) palette.sectorGreen else palette.textMuted),
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
+                                            Spacer(modifier = GlanceModifier.width(4.dp))
+                                            Text(
+                                                text = gapText,
+                                                maxLines = 1,
+                                                style = TextStyle(
+                                                    color = ColorProvider(if (driver.position == 1) palette.sectorGreen else palette.textMuted),
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold
                                                 )
-                                            }
+                                            )
                                         }
                                     }
                                 }

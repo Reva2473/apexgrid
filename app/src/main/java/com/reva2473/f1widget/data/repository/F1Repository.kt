@@ -995,14 +995,26 @@ class F1Repository(
             return null
         }
 
+        val f1IsLive = f1Info != null && isF1SessionInfoLive(f1Info)
         val selectedEvent = events.firstOrNull { event ->
             event.competitions.any { isEspnCompetitionLive(it) }
+        } ?: if (f1IsLive) {
+            events.firstOrNull { event ->
+                event.competitions.any { doesF1InfoMatchEvent(f1Info!!, event, it) }
+            }
+        } else {
+            null
         } ?: events.firstOrNull()
 
         val selectedComp = selectedEvent?.let { selectBestEspnCompetition(it, f1Info) }
 
         if (selectedEvent != null && selectedComp != null) {
-            return buildEspnLiveSessionState(selectedEvent, selectedComp, f1Info, fallbackState)
+            val espnLiveOrMatchingLiveF1 = !f1IsLive ||
+                isEspnCompetitionLive(selectedComp) ||
+                doesF1InfoMatchEvent(f1Info!!, selectedEvent, selectedComp)
+            if (espnLiveOrMatchingLiveF1) {
+                return buildEspnLiveSessionState(selectedEvent, selectedComp, f1Info, fallbackState)
+            }
         }
 
         if (f1Info != null) {
@@ -1440,19 +1452,26 @@ class F1Repository(
                     it.message.contains("CHECKERED", ignoreCase = true) ||
                     it.message.contains("SESSION FINISHED", ignoreCase = true)
             }
-        val isLive = startInstant != null && endInstant != null &&
-            !nowInstant.isBefore(startInstant) && !nowInstant.isAfter(endInstant) && !isFinished
+        val isLive = startInstant != null &&
+            !nowInstant.isBefore(startInstant) &&
+            !isFinished &&
+            if (endInstant != null) {
+                !nowInstant.isAfter(endInstant)
+            } else {
+                nowInstant.isBefore(startInstant.plusSeconds(3L * 3600L))
+            }
 
         val timeRemaining = when {
             isFinished -> "Final"
-            isLive -> {
-                val secs = Duration.between(nowInstant, endInstant!!).seconds.coerceAtLeast(0)
+            isLive && endInstant != null -> {
+                val secs = Duration.between(nowInstant, endInstant).seconds.coerceAtLeast(0)
                 val hours = secs / 3600
                 val mins = (secs % 3600) / 60
                 val remSecs = secs % 60
                 if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, mins, remSecs)
                 else String.format(Locale.ROOT, "%d:%02d", mins, remSecs)
             }
+            isLive -> "LIVE"
             startInstant != null && nowInstant.isBefore(startInstant) -> "Starts soon"
             else -> fallbackState.timeRemaining
         }
@@ -1773,9 +1792,11 @@ class F1Repository(
             lower.contains("practice 1") || lower == "fp1" -> "FP1"
             lower.contains("practice 2") || lower == "fp2" -> "FP2"
             lower.contains("practice 3") || lower == "fp3" -> "FP3"
-            lower.contains("sprint qualifying") || lower.contains("shootout") || lower == "sq" -> "SQ"
+            lower.contains("sprint qualifying") || lower.contains("shootout") ||
+                lower == "sq" || lower == "sq1" || lower == "sq2" || lower == "sq3" -> "SQ"
             lower.contains("sprint") || lower == "sr" || lower == "spr" -> "SPR"
-            lower.contains("qualifying") || lower == "qual" || lower == "quali" || lower == "q" -> "Q"
+            lower.contains("qualifying") || lower == "qual" || lower == "quali" ||
+                lower == "q" || lower == "q1" || lower == "q2" || lower == "q3" -> "Q"
             lower.contains("race") -> "RACE"
             else -> sessionName.take(4).uppercase(Locale.ROOT)
         }

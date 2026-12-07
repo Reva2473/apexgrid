@@ -251,7 +251,11 @@ class MainViewModel(
                             val live = repository.getLiveSessionState("latest", forceRefresh = true)
                             _liveSessionFlow.value = live
                             _uiState.update { it.copy(liveSession = live) }
-                            LiveRaceNotificationController.syncWithLiveState(getApplication(), live)
+                            LiveRaceNotificationController.syncWithLiveState(
+                                getApplication(),
+                                live,
+                                _uiState.value.userPreferences.favoriteDriverCode
+                            )
                             if (wasPreviouslyLive && !live.isLive) {
                                 refreshAll(forceRefresh = true)
                             }
@@ -392,7 +396,11 @@ class MainViewModel(
                         )
                     }
                 }
-                LiveRaceNotificationController.syncWithLiveState(getApplication(), live)
+                LiveRaceNotificationController.syncWithLiveState(
+                    getApplication(),
+                    live,
+                    _uiState.value.userPreferences.favoriteDriverCode
+                )
                 WidgetRefreshScheduler.triggerImmediateRefresh(getApplication())
             } catch (e: CancellationException) {
                 throw e
@@ -435,6 +443,24 @@ class MainViewModel(
         savedStateHandle[KEY_BACK_STACK] = ArrayList(backStack.map { it.name })
     }
 
+    fun onNotificationPermissionGranted() {
+        val appContext = getApplication<Application>().applicationContext
+        LiveRaceNotificationController.syncWithLiveState(
+            appContext,
+            _liveSessionFlow.value,
+            _uiState.value.userPreferences.favoriteDriverCode
+        )
+        viewModelScope.launch {
+            try {
+                SessionReminderScheduler.syncReminders(appContext, repository)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Ignore transient reminder sync errors
+            }
+        }
+    }
+
     fun setAppInForeground(inForeground: Boolean) {
         val wasInForeground = isAppInForeground
         isAppInForeground = inForeground
@@ -448,7 +474,11 @@ class MainViewModel(
                         val live = repository.getLiveSessionState("latest", forceRefresh = true)
                         _liveSessionFlow.value = live
                         _uiState.update { it.copy(liveSession = live) }
-                        LiveRaceNotificationController.syncWithLiveState(getApplication(), live)
+                        LiveRaceNotificationController.syncWithLiveState(
+                            getApplication(),
+                            live,
+                            _uiState.value.userPreferences.favoriteDriverCode
+                        )
                         if (wasPreviouslyLive && !live.isLive) {
                             refreshAll(forceRefresh = true)
                         }

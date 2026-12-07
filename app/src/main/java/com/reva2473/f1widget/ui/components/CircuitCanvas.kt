@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.reva2473.f1widget.R
 import com.reva2473.f1widget.domain.model.F1TeamId
 import com.reva2473.f1widget.domain.model.LiveDriverTiming
 import com.reva2473.f1widget.ui.theme.LocalF1Accent
@@ -2516,6 +2517,15 @@ fun TeamLogoBadge(
     modifier: Modifier = Modifier,
     sizeDp: Int = 22
 ) {
+    if (team == F1TeamId.RED_BULL) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_team_red_bull),
+            contentDescription = team.displayName,
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(sizeDp.dp)
+        )
+        return
+    }
     val isDark = LocalF1Accent.current.isDark
     val haasPaint = remember {
         android.graphics.Paint().apply {
@@ -2590,27 +2600,7 @@ fun TeamLogoBadge(
                 drawPath(horsePath, color = Color.Black)
             }
 
-            F1TeamId.RED_BULL -> {
-                // Red Bull: Golden Sun with Charging Red Bulls
-                drawCircle(color = Color(0xFFFFC700), radius = r * 0.70f, center = Offset(cx, cy))
-                // Red bulls horns/charge shapes
-                val bullLeft = Path().apply {
-                    moveTo(cx - 0.10f * r, cy - 0.20f * r)
-                    lineTo(cx - 0.65f * r, cy - 0.10f * r)
-                    lineTo(cx - 0.50f * r, cy + 0.25f * r)
-                    lineTo(cx - 0.15f * r, cy + 0.15f * r)
-                    close()
-                }
-                val bullRight = Path().apply {
-                    moveTo(cx + 0.10f * r, cy - 0.20f * r)
-                    lineTo(cx + 0.65f * r, cy - 0.10f * r)
-                    lineTo(cx + 0.50f * r, cy + 0.25f * r)
-                    lineTo(cx + 0.15f * r, cy + 0.15f * r)
-                    close()
-                }
-                drawPath(bullLeft, color = Color(0xFFE1251B))
-                drawPath(bullRight, color = Color(0xFFE1251B))
-            }
+            F1TeamId.RED_BULL -> Unit // Rendered above via ic_team_red_bull VectorDrawable
 
             F1TeamId.MCLAREN -> {
                 // McLaren Papaya Speedmark Boomerang Swoosh

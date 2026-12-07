@@ -28,7 +28,10 @@ import com.reva2473.f1widget.R
 import com.reva2473.f1widget.data.repository.F1Repository
 import com.reva2473.f1widget.domain.model.LiveSessionState
 import com.reva2473.f1widget.domain.model.RaceWeekend
+import com.reva2473.f1widget.domain.model.SessionScheduleItem
 import com.reva2473.f1widget.worker.WidgetRefreshScheduler
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,10 +57,67 @@ object LiveRaceNotificationController {
 
     private const val PREFS_NAME = "apexgrid_live_race_prefs"
     private const val KEY_LAST_FINISHED_SESSION = "last_finished_session_key"
+    private const val KEY_ACTIVE_LIVE_SESSION = "active_live_session_key"
     private const val LIVE_RACE_CHECK_WORK_NAME = "apexgrid_live_race_check"
     private const val EXTRA_TARGET_SCREEN = "EXTRA_TARGET_SCREEN"
     private const val TARGET_LIVE_TIMING = "LIVE_TIMING"
+    internal const val EXTRA_INITIAL_TITLE = "extra_initial_title"
+    internal const val EXTRA_INITIAL_SUMMARY = "extra_initial_summary"
+    internal const val EXTRA_INITIAL_BIG_TEXT = "extra_initial_big_text"
     private const val BACKUP_CHECK_DELAY_MILLIS = 5L * 60_000L
+    private const val ACTIVE_SESSION_WINDOW_MILLIS = 2L * 3_600_000L
+    private const val BACKGROUND_POLL_DELAY_SECONDS = 60L
+
+    private val TRACKED_SESSION_CODE_REGEX = Regex("""\b(q|q1|q2|q3|sq|sq1|sq2|sq3|spr|sr|qual)\b""")
+
+    /**
+     * Returns true when [state] represents a Race, Sprint, Qualifying, or Sprint Qualifying
+     * session (excluding Free Practice).
+     */
+    fun isTrackedLiveSession(state: LiveSessionState): Boolean {
+        if (state.isRaceSession) return true
+        val combined = "${state.shortSessionCode} ${state.sessionName}".lowercase(Locale.ROOT).trim()
+        if (combined.isBlank()) return false
+        if (combined.contains("practice") ||
+            combined.contains("fp1") ||
+            combined.contains("fp2") ||
+            combined.contains("fp3")
+        ) {
+            return false
+        }
+        return combined.contains("race") ||
+            combined.contains("sprint") ||
+            combined.contains("qualifying") ||
+            combined.contains("quali") ||
+            combined.contains("shootout") ||
+            TRACKED_SESSION_CODE_REGEX.containsMatchIn(combined)
+    }
+
+    /**
+     * Returns true when a scheduled weekend session is a Race, Sprint, Qualifying,
+     * or Sprint Qualifying session that should trigger live persistent notification checks.
+     */
+    fun isTrackedScheduleSession(session: SessionScheduleItem): Boolean {
+        if (session.isRace) return true
+        val combined = "${session.shortName} ${session.fullName}".lowercase(Locale.ROOT).trim()
+        if (combined.isBlank()) return false
+        if (combined.contains("practice") ||
+            combined.contains("fp1") ||
+            combined.contains("fp2") ||
+            combined.contains("fp3")
+        ) {
+            return false
+        }
+        return combined.contains("race") ||
+            combined.contains("sprint") ||
+            combined.contains("qualifying") ||
+            combined.contains("quali") ||
+            combined.contains("shootout") ||
+            TRACKED_SESSION_CODE_REGEX.containsMatchIn(combined)
+    }
+
+    fun shouldShowOngoingNotification(state: LiveSessionState): Boolean =
+        state.isLive && isTrackedLiveSession(state)
 
     fun ensureChannels(context: Context) {
         val appContext = context.applicationContext
@@ -90,44 +150,130 @@ object LiveRaceNotificationController {
         }
     }
 
-    fun startLiveRaceService(context: Context) {
+    fun startLiveRaceService(
+        context: Context,
+        state: LiveSessionState? = null,
+        favoriteDriverCode: String = ""
+    ): Boolean {
         val appContext = context.applicationContext
-        if (!SessionReminderScheduler.hasNotificationPermission(appContext)) return
+        if (!SessionReminderScheduler.hasNotificationPermission(appContext)) return false
         ensureChannels(appContext)
+        val initialContent = state?.let {
+            LiveRaceNotificationFormatter.formatOngoingRaceNotification(it, favoriteDriverCode)
+        }
         val intent = Intent(appContext, LiveRaceForegroundService::class.java)
             .setAction(ACTION_START_LIVE_RACE)
-        try {
+            .apply {
+                if (initialContent != null) {
+                    putExtra(EXTRA_INITIAL_TITLE, initialContent.title)
+                    putExtra(EXTRA_INITIAL_SUMMARY, initialContent.summaryText)
+                    putExtra(EXTRA_INITIAL_BIG_TEXT, initialContent.bigText)
+                }
+            }
+        return try {
             ContextCompat.startForegroundService(appContext, intent)
+            true
         } catch (_: SecurityException) {
-            // Permission revoked or foreground service restricted
+            // Permission revoked or foreground service restricted; fall back to ongoing notification
+            if (initialContent != null) {
+                postFallbackOngoingNotification(appContext, initialContent)
+                enqueueLiveRaceCheck(appContext, delaySeconds = BACKGROUND_POLL_DELAY_SECONDS)
+            }
+            false
         } catch (_: IllegalStateException) {
-            // Android 12+ background foreground-service launch restriction
+            // Android 12+ ForegroundServiceStartNotAllowedException from background;
+            // fall back to persistent ongoing notification + background WorkManager refresh
+            if (initialContent != null) {
+                postFallbackOngoingNotification(appContext, initialContent)
+                enqueueLiveRaceCheck(appContext, delaySeconds = BACKGROUND_POLL_DELAY_SECONDS)
+            }
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postFallbackOngoingNotification(
+        appContext: Context,
+        content: LiveRaceNotificationContent
+    ) {
+        if (!SessionReminderScheduler.hasNotificationPermission(appContext)) return
+        ensureChannels(appContext)
+        try {
+            NotificationManagerCompat.from(appContext).notify(
+                ONGOING_NOTIFICATION_ID,
+                buildOngoingNotification(appContext, content)
+            )
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
         }
     }
 
     fun stopLiveRaceService(context: Context) {
         val appContext = context.applicationContext
+        clearActiveLiveSession(appContext)
         appContext.stopService(Intent(appContext, LiveRaceForegroundService::class.java))
         NotificationManagerCompat.from(appContext).cancel(ONGOING_NOTIFICATION_ID)
     }
 
-    fun syncWithLiveState(context: Context, state: LiveSessionState) {
-        if (state.isLive && state.isRaceSession) {
-            startLiveRaceService(context)
+    fun syncWithLiveState(
+        context: Context,
+        state: LiveSessionState,
+        favoriteDriverCode: String = ""
+    ) {
+        val appContext = context.applicationContext
+        if (shouldShowOngoingNotification(state)) {
+            markActiveLiveSession(appContext, state)
+            startLiveRaceService(appContext, state, favoriteDriverCode)
+        } else if (!LiveRaceForegroundService.isRunning && hasActiveLiveSession(appContext)) {
+            clearActiveLiveSession(appContext)
+            NotificationManagerCompat.from(appContext).cancel(ONGOING_NOTIFICATION_ID)
+            if (isTrackedLiveSession(state) && state.drivers.isNotEmpty()) {
+                postFinishedRaceNotification(
+                    context = appContext,
+                    state = state.copy(isLive = false, isFinished = true),
+                    favoriteDriverCode = favoriteDriverCode
+                )
+            }
         }
     }
 
-    fun enqueueLiveRaceCheck(context: Context) {
+    internal fun markActiveLiveSession(context: Context, state: LiveSessionState) {
+        val key = state.sessionKey.ifBlank { "${state.grandPrixName}_${state.sessionName}" }
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ACTIVE_LIVE_SESSION, key)
+            .apply()
+    }
+
+    internal fun clearActiveLiveSession(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_ACTIVE_LIVE_SESSION)
+            .apply()
+    }
+
+    private fun hasActiveLiveSession(context: Context): Boolean {
+        return !context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_LIVE_SESSION, null)
+            .isNullOrBlank()
+    }
+
+    fun enqueueLiveRaceCheck(context: Context, delaySeconds: Long = 0L) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val workRequest = OneTimeWorkRequestBuilder<LiveRaceCheckWorker>()
+        val builder = OneTimeWorkRequestBuilder<LiveRaceCheckWorker>()
             .setConstraints(constraints)
-            .build()
+        if (delaySeconds > 0L) {
+            builder.setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+        }
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             LIVE_RACE_CHECK_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
-            workRequest
+            builder.build()
         )
     }
 
@@ -135,15 +281,18 @@ object LiveRaceNotificationController {
         val appContext = context.applicationContext
         val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
+        var hasSessionCurrentlyInWindow = false
 
         for (weekend in schedule) {
             for (session in weekend.sessions) {
-                val isRaceOrSprint = session.isRace ||
-                    session.shortName.equals("Sprint", ignoreCase = true)
-                if (!isRaceOrSprint) continue
+                if (!isTrackedScheduleSession(session)) continue
 
                 val startMillis = session.utcEpochMillis ?: continue
                 val baseKey = buildSessionReminderKey(weekend.season, weekend.round, session)
+
+                if (now in startMillis..(startMillis + ACTIVE_SESSION_WINDOW_MILLIS)) {
+                    hasSessionCurrentlyInWindow = true
+                }
 
                 if (startMillis > now) {
                     scheduleRaceStartCheckAlarm(
@@ -164,6 +313,10 @@ object LiveRaceNotificationController {
                     )
                 }
             }
+        }
+
+        if (hasSessionCurrentlyInWindow && !LiveRaceForegroundService.isRunning) {
+            enqueueLiveRaceCheck(appContext)
         }
     }
 
@@ -257,6 +410,31 @@ object LiveRaceNotificationController {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
+
+    internal fun buildOngoingNotification(
+        context: Context,
+        content: LiveRaceNotificationContent
+    ): Notification {
+        val appContext = context.applicationContext
+        val contentIntent = buildLiveTimingContentIntent(
+            context = appContext,
+            requestCode = ONGOING_NOTIFICATION_ID
+        )
+
+        return NotificationCompat.Builder(appContext, CHANNEL_LIVE_RACE_ONGOING)
+            .setSmallIcon(R.drawable.ic_notification_f1)
+            .setContentTitle(content.title)
+            .setContentText(content.summaryText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content.bigText))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(contentIntent)
+            .build()
+    }
 }
 
 class LiveRaceCheckWorker(
@@ -266,11 +444,23 @@ class LiveRaceCheckWorker(
 
     override suspend fun doWork(): Result {
         return try {
+            val repository = F1Repository(applicationContext)
             val state = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
-                F1Repository(applicationContext).getLiveSessionState("latest", forceRefresh = true)
+                repository.getLiveSessionState("latest", forceRefresh = true)
             }
-            if (state != null && state.isLive && state.isRaceSession) {
-                LiveRaceNotificationController.startLiveRaceService(applicationContext)
+            if (state != null) {
+                val favCode = try {
+                    repository.userPreferencesFlow.first().favoriteDriverCode
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    ""
+                }
+                LiveRaceNotificationController.syncWithLiveState(
+                    context = applicationContext,
+                    state = state,
+                    favoriteDriverCode = favCode
+                )
             }
             Result.success()
         } catch (e: CancellationException) {
@@ -294,6 +484,7 @@ class LiveRaceForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == LiveRaceNotificationController.ACTION_STOP_LIVE_RACE) {
+            LiveRaceNotificationController.clearActiveLiveSession(applicationContext)
             stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
@@ -301,18 +492,33 @@ class LiveRaceForegroundService : Service() {
 
         LiveRaceNotificationController.ensureChannels(applicationContext)
 
+        val initialTitle = intent?.getStringExtra(LiveRaceNotificationController.EXTRA_INITIAL_TITLE)
+            ?.takeIf { it.isNotBlank() }
+            ?: "🏁 Formula 1 · LIVE"
+        val initialSummary = intent?.getStringExtra(LiveRaceNotificationController.EXTRA_INITIAL_SUMMARY)
+            ?.takeIf { it.isNotBlank() }
+            ?: "Connecting to live session telemetry…"
+        val initialBigText = intent?.getStringExtra(LiveRaceNotificationController.EXTRA_INITIAL_BIG_TEXT)
+            ?.takeIf { it.isNotBlank() }
+            ?: initialSummary
+
         val initialContent = LiveRaceNotificationContent(
-            title = "🏁 Formula 1 Race · LIVE",
-            summaryText = "Connecting to live race telemetry…",
-            expandedLines = listOf("Connecting to live race telemetry…"),
-            bigText = "Connecting to live race telemetry…"
+            title = initialTitle,
+            summaryText = initialSummary,
+            expandedLines = initialBigText.lines(),
+            bigText = initialBigText
         )
         try {
-            startForegroundCompat(buildOngoingNotification(initialContent))
+            startForegroundCompat(
+                LiveRaceNotificationController.buildOngoingNotification(applicationContext, initialContent)
+            )
+            isRunning = true
         } catch (_: SecurityException) {
+            isRunning = false
             stopSelf()
             return START_NOT_STICKY
         } catch (_: IllegalStateException) {
+            isRunning = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -329,8 +535,8 @@ class LiveRaceForegroundService : Service() {
     @SuppressLint("MissingPermission")
     private suspend fun runPollingLoop() {
         val repository = F1Repository(applicationContext)
-        var hasObservedLiveRace = false
-        var lastLiveRaceState: LiveSessionState? = null
+        var hasObservedLiveSession = false
+        var lastLiveSessionState: LiveSessionState? = null
         var consecutiveNonLivePolls = 0
         var pollCount = 0
 
@@ -339,10 +545,11 @@ class LiveRaceForegroundService : Service() {
                 val state = repository.getLiveSessionState("latest", forceRefresh = true)
                 val favCode = repository.userPreferencesFlow.first().favoriteDriverCode
 
-                if (state.isLive && state.isRaceSession) {
-                    hasObservedLiveRace = true
-                    lastLiveRaceState = state
+                if (LiveRaceNotificationController.shouldShowOngoingNotification(state)) {
+                    hasObservedLiveSession = true
+                    lastLiveSessionState = state
                     consecutiveNonLivePolls = 0
+                    LiveRaceNotificationController.markActiveLiveSession(applicationContext, state)
 
                     val content = LiveRaceNotificationFormatter.formatOngoingRaceNotification(
                         state = state,
@@ -351,7 +558,7 @@ class LiveRaceForegroundService : Service() {
                     try {
                         NotificationManagerCompat.from(this).notify(
                             LiveRaceNotificationController.ONGOING_NOTIFICATION_ID,
-                            buildOngoingNotification(content)
+                            LiveRaceNotificationController.buildOngoingNotification(applicationContext, content)
                         )
                     } catch (_: SecurityException) {
                         // Permission revoked concurrently
@@ -360,13 +567,16 @@ class LiveRaceForegroundService : Service() {
                     if (pollCount > 0 && pollCount % WIDGET_REFRESH_POLL_INTERVAL == 0) {
                         WidgetRefreshScheduler.triggerImmediateRefresh(applicationContext)
                     }
-                } else if (hasObservedLiveRace) {
-                    val finalState = if (state.isRaceSession && state.drivers.isNotEmpty()) {
+                } else if (hasObservedLiveSession) {
+                    val finalState = if (LiveRaceNotificationController.isTrackedLiveSession(state) &&
+                        state.drivers.isNotEmpty()
+                    ) {
                         state.copy(isLive = false, isFinished = true)
                     } else {
-                        lastLiveRaceState!!.copy(isLive = false, isFinished = true)
+                        lastLiveSessionState!!.copy(isLive = false, isFinished = true)
                     }
 
+                    LiveRaceNotificationController.clearActiveLiveSession(applicationContext)
                     stopForegroundCompat()
                     NotificationManagerCompat.from(this)
                         .cancel(LiveRaceNotificationController.ONGOING_NOTIFICATION_ID)
@@ -381,6 +591,7 @@ class LiveRaceForegroundService : Service() {
                 } else {
                     consecutiveNonLivePolls++
                     if (consecutiveNonLivePolls >= MAX_CONSECUTIVE_NON_LIVE_POLLS) {
+                        LiveRaceNotificationController.clearActiveLiveSession(applicationContext)
                         stopForegroundCompat()
                         stopSelf()
                         break
@@ -395,27 +606,6 @@ class LiveRaceForegroundService : Service() {
             pollCount++
             delay(POLL_INTERVAL_MS)
         }
-    }
-
-    private fun buildOngoingNotification(content: LiveRaceNotificationContent): Notification {
-        val contentIntent = LiveRaceNotificationController.buildLiveTimingContentIntent(
-            context = applicationContext,
-            requestCode = LiveRaceNotificationController.ONGOING_NOTIFICATION_ID
-        )
-
-        return NotificationCompat.Builder(this, LiveRaceNotificationController.CHANNEL_LIVE_RACE_ONGOING)
-            .setSmallIcon(R.drawable.ic_notification_f1)
-            .setContentTitle(content.title)
-            .setContentText(content.summaryText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content.bigText))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(contentIntent)
-            .build()
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -435,15 +625,20 @@ class LiveRaceForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         pollJob?.cancel()
         pollJob = null
         serviceScope.cancel()
         super.onDestroy()
     }
 
-    private companion object {
-        const val POLL_INTERVAL_MS = 15_000L
-        const val WIDGET_REFRESH_POLL_INTERVAL = 4
-        const val MAX_CONSECUTIVE_NON_LIVE_POLLS = 3
+    internal companion object {
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        private const val POLL_INTERVAL_MS = 15_000L
+        private const val WIDGET_REFRESH_POLL_INTERVAL = 4
+        private const val MAX_CONSECUTIVE_NON_LIVE_POLLS = 3
     }
 }

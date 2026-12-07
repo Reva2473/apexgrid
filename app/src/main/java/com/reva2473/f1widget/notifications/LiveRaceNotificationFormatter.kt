@@ -21,6 +21,7 @@ object LiveRaceNotificationFormatter {
         val raw = sequenceOf(
             driver.gapToLeader.trim(),
             driver.intervalToAhead.trim(),
+            driver.bestLapTime.trim(),
             driver.lastLapTime.trim()
         ).firstOrNull { isValidSplitValue(it) } ?: "—"
 
@@ -43,11 +44,21 @@ object LiveRaceNotificationFormatter {
         val top3 = top3Drivers(state.drivers)
         val favDriver = findFavoriteDriver(state.drivers, favoriteDriverCode)
         val favInTop3 = favDriver != null && top3.any { it.code.equals(favDriver.code, ignoreCase = true) }
+        val sessionLabel = resolveNonGrandPrixSessionLabel(state)
 
-        val baseTitle = "🏁 ${state.grandPrixName.ifBlank { "Formula 1 Race" }}"
+        val baseTitle = if (sessionLabel != null) {
+            "🏁 ${state.grandPrixName.ifBlank { "Formula 1" }} · $sessionLabel"
+        } else {
+            "🏁 ${state.grandPrixName.ifBlank { "Formula 1 Race" }}"
+        }
         val lapPart = when {
             state.currentLap > 0 && state.totalLaps > 0 -> " · Lap ${state.currentLap}/${state.totalLaps}"
             state.currentLap > 0 -> " · Lap ${state.currentLap}"
+            !state.isRaceSession &&
+                state.timeRemaining.isNotBlank() &&
+                !state.timeRemaining.equals("LIVE", ignoreCase = true) &&
+                !state.timeRemaining.equals("Final", ignoreCase = true) ->
+                " · ${state.timeRemaining.trim()}"
             else -> " · LIVE"
         }
         val flagPart = if (isNotableTrackStatus(state.trackStatusText)) {
@@ -57,7 +68,8 @@ object LiveRaceNotificationFormatter {
         }
         val title = "$baseTitle$lapPart$flagPart"
 
-        val top3Compact = formatTop3Compact(top3).ifEmpty { "Live race in progress" }
+        val emptySummary = if (sessionLabel != null) "Live $sessionLabel in progress" else "Live race in progress"
+        val top3Compact = formatTop3Compact(top3).ifEmpty { emptySummary }
         val summaryText = if (favDriver != null && !favInTop3) {
             "$top3Compact | ★ P${favDriver.position} ${favDriver.code} ${formatSplitTime(favDriver)}"
         } else {
@@ -72,7 +84,7 @@ object LiveRaceNotificationFormatter {
                 add("★ P${favDriver.position}  ${favDriver.code}  ${formatSplitTime(favDriver)}")
             }
             if (isEmpty()) {
-                add("Live race telemetry active")
+                add(if (sessionLabel != null) "Live $sessionLabel telemetry active" else "Live race telemetry active")
             }
         }
 
@@ -91,10 +103,11 @@ object LiveRaceNotificationFormatter {
         val top3 = top3Drivers(state.drivers)
         val favDriver = findFavoriteDriver(state.drivers, favoriteDriverCode)
         val favInTop3 = favDriver != null && top3.any { it.code.equals(favDriver.code, ignoreCase = true) }
+        val sessionLabel = resolveNonGrandPrixSessionLabel(state)
 
         val raceStatus = when {
             state.trackStatusText.contains("Red Flag", ignoreCase = true) ->
-                "Red Flagged · Race Ended"
+                if (sessionLabel != null) "Red Flagged · $sessionLabel Ended" else "Red Flagged · Race Ended"
             state.sessionStatusText.isNotBlank() &&
                 !state.sessionStatusText.equals("Final", ignoreCase = true) &&
                 !state.sessionStatusText.equals("LIVE", ignoreCase = true) ->
@@ -102,10 +115,14 @@ object LiveRaceNotificationFormatter {
             state.currentLap > 0 && state.totalLaps > 0 ->
                 "Checkered Flag · ${state.currentLap}/${state.totalLaps} Laps"
             else ->
-                "Checkered Flag · Race Finished"
+                if (sessionLabel != null) "Checkered Flag · $sessionLabel Finished" else "Checkered Flag · Race Finished"
         }
 
-        val title = "🏁 ${state.grandPrixName.ifBlank { "Formula 1 Race" }} — Finished"
+        val title = if (sessionLabel != null) {
+            "🏁 ${state.grandPrixName.ifBlank { "Formula 1" }} · $sessionLabel — Finished"
+        } else {
+            "🏁 ${state.grandPrixName.ifBlank { "Formula 1 Race" }} — Finished"
+        }
 
         val top3Compact = formatTop3Compact(top3)
         val summaryBase = if (top3Compact.isNotEmpty()) "$raceStatus · $top3Compact" else raceStatus
@@ -168,5 +185,21 @@ object LiveRaceNotificationFormatter {
             trackStatusText.contains("Safety Car", ignoreCase = true) ||
             trackStatusText.contains("Virtual Safety Car", ignoreCase = true) ||
             trackStatusText.contains("Yellow", ignoreCase = true)
+    }
+
+    private fun resolveNonGrandPrixSessionLabel(state: LiveSessionState): String? {
+        val rawName = state.sessionName.trim()
+        val rawCode = state.shortSessionCode.trim()
+        val lower = "$rawCode $rawName".lowercase(Locale.ROOT)
+        return when {
+            lower.contains("sprint qualifying") || lower.contains("shootout") ||
+                Regex("""\b(sq|sq1|sq2|sq3)\b""").containsMatchIn(lower) -> "Sprint Qualifying"
+            lower.contains("sprint") || Regex("""\b(spr|sr)\b""").containsMatchIn(lower) -> "Sprint"
+            lower.contains("qualifying") || lower.contains("quali") ||
+                Regex("""\b(q|q1|q2|q3|qual)\b""").containsMatchIn(lower) -> {
+                if (rawName.isNotBlank() && rawName.contains("·")) rawName else "Qualifying"
+            }
+            else -> null
+        }
     }
 }

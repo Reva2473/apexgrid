@@ -2,9 +2,13 @@ package com.reva2473.f1widget.ui.screens.standings
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,14 +18,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +106,24 @@ enum class StandingsTab {
 
 private val NEUTRAL_OTHER_TEAM_COLOR = Color(0xFF8E8E99)
 private val STANDINGS_INDIGO_GLOW = Color(0xFF1E2952)
+
+private val STANDINGS_CARD_EXPAND_ENTER = expandVertically(
+    animationSpec = tween(
+        durationMillis = 260,
+        easing = FastOutSlowInEasing
+    ),
+    expandFrom = Alignment.Top,
+    clip = true
+)
+
+private val STANDINGS_CARD_EXPAND_EXIT = shrinkVertically(
+    animationSpec = tween(
+        durationMillis = 220,
+        easing = FastOutSlowInEasing
+    ),
+    shrinkTowards = Alignment.Top,
+    clip = true
+)
 
 private fun formatStandingsPoints(points: Double): String {
     val rounded = (points * 100.0).roundToLong() / 100.0
@@ -723,41 +745,38 @@ private fun DriverStandingCard(driver: DriverStanding, selectedYear: Int) {
             .border(1.dp, P1TTheme.borderStandingCard, RoundedCornerShape(16.dp))
             .clickable { isExpanded = !isExpanded }
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+                .drawBehind {
+                    drawRect(
+                        color = teamColor,
+                        size = Size(4.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 4.dp)
         ) {
-            // 4.dp Left Team Accent Bar
-            Box(
+            // Giant subtle faded #position watermark on the right background
+            Text(
+                text = "#${driver.position}",
+                color = MaterialTheme.colorScheme.onSurface.copy(
+                    alpha = if (isDark) 0.06f else 0.045f
+                ),
+                fontSize = 60.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-2).sp,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(teamColor)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 12.dp)
             )
 
-            Box(modifier = Modifier.weight(1f)) {
-                // Giant subtle faded #position watermark on the right background
-                Text(
-                    text = "#${driver.position}",
-                    color = MaterialTheme.colorScheme.onSurface.copy(
-                        alpha = if (isDark) 0.06f else 0.045f
-                    ),
-                    fontSize = 60.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-2).sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 2.dp, end = 12.dp)
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 13.dp)
-                ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+            ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -908,8 +927,8 @@ private fun DriverStandingCard(driver: DriverStanding, selectedYear: Int) {
                     // Expandable Car Showcase + Average Points + Last 3 Races Stage
                     AnimatedVisibility(
                         visible = isExpanded,
-                        enter = ApexMotion.cardExpandEnter(),
-                        exit = ApexMotion.cardExpandExit()
+                        enter = STANDINGS_CARD_EXPAND_ENTER,
+                        exit = STANDINGS_CARD_EXPAND_EXIT
                     ) {
                         Column(
                             modifier = Modifier
@@ -1086,7 +1105,6 @@ private fun DriverStandingCard(driver: DriverStanding, selectedYear: Int) {
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -1161,24 +1179,17 @@ private fun ConstructorStandingCard(constructor: ConstructorStanding, selectedYe
             .border(1.dp, P1TTheme.borderStandingCard, RoundedCornerShape(16.dp))
             .clickable { isExpanded = !isExpanded }
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+                .drawBehind {
+                    drawRect(
+                        color = teamColor,
+                        size = Size(4.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 18.dp, top = 14.dp, end = 14.dp, bottom = 14.dp)
         ) {
-            // 4.dp Left Team Accent Bar
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(teamColor)
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(14.dp)
-            ) {
                 // Clean Top Header Row: Rank Badge + Name + Gap + Points + Chevron
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1390,8 +1401,8 @@ private fun ConstructorStandingCard(constructor: ConstructorStanding, selectedYe
                 // Expandable Season Race Wins Container
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = ApexMotion.cardExpandEnter(),
-                    exit = ApexMotion.cardExpandExit()
+                    enter = STANDINGS_CARD_EXPAND_ENTER,
+                    exit = STANDINGS_CARD_EXPAND_EXIT
                 ) {
                     Column(
                         modifier = Modifier
@@ -1497,7 +1508,6 @@ private fun ConstructorStandingCard(constructor: ConstructorStanding, selectedYe
                         }
                     }
                 }
-            }
         }
     }
 }

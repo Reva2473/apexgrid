@@ -31,10 +31,10 @@
     <!-- Notification Channels -->
     <string name="notification_channel_session_reminders_name">Race Session Reminders</string>
     <string name="notification_channel_session_reminders_desc">Alerts before Qualifying, Sprint, and Grand Prix session starts.</string>
-    <string name="notification_channel_live_race_name">Live Race Telemetry</string>
-    <string name="notification_channel_live_race_desc">Persistent live leaderboard with top 3 and favourite driver split times during active races.</string>
-    <string name="notification_channel_race_results_name">Race Finish Summary</string>
-    <string name="notification_channel_race_results_desc">Summary notification when a Grand Prix or Sprint race finishes.</string>
+    <string name="notification_channel_live_race_name">Live Session Telemetry</string>
+    <string name="notification_channel_live_race_desc">Persistent live leaderboard with top 3 and favourite driver split times during active Qualifying, Sprint, and Race sessions.</string>
+    <string name="notification_channel_race_results_name">Session Finish Summary</string>
+    <string name="notification_channel_race_results_desc">Summary notification when a Qualifying, Sprint, or Grand Prix session finishes.</string>
 
     <!-- Static Widget Preview Labels -->
     <string name="preview_badge_wdc_2026">WDC 2026</string>
@@ -144,5 +144,4 @@
     <string name="preview_live_track">LAP 34/53 · GREEN</string>
     <string name="preview_live_gp">Japanese Grand Prix</string>
     <string name="preview_live_leader">LEC · Charles Leclerc</string>
-    <string name="preview_live_laps">BEST: 1:30.965 · LAST: 1:31.412</string>
 </resources>

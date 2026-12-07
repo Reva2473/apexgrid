@@ -1,6 +1,7 @@
 package com.reva2473.f1widget
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -61,6 +62,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val EXTRA_TARGET_SCREEN = "EXTRA_TARGET_SCREEN"
+        const val PERMISSION_PREFS_NAME = "apexgrid_permission_prefs"
+        const val KEY_NOTIF_PERMISSION_PROMPTED = "notification_permission_prompted"
     }
 
     private val viewModel: MainViewModel by viewModels()
@@ -92,12 +95,25 @@ class MainActivity : ComponentActivity() {
                 pendingReminderAction = null
                 if (granted) {
                     action?.invoke()
-                } else {
+                    viewModel.onNotificationPermissionGranted()
+                } else if (action != null) {
                     Toast.makeText(
                         context,
-                        "Notification permission is required for session reminders",
+                        "Notification permission is required for live session & reminder notifications",
                         Toast.LENGTH_SHORT
                     ).show()
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !SessionReminderScheduler.hasNotificationPermission(context)
+                ) {
+                    val prefs = context.getSharedPreferences(PERMISSION_PREFS_NAME, Context.MODE_PRIVATE)
+                    if (!prefs.getBoolean(KEY_NOTIF_PERMISSION_PROMPTED, false)) {
+                        prefs.edit().putBoolean(KEY_NOTIF_PERMISSION_PROMPTED, true).apply()
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
             }
 

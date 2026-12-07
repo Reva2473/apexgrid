@@ -106,22 +106,16 @@ object ApexMotion {
 
     fun cardExpandEnter(): EnterTransition =
         expandVertically(
-            animationSpec = spring(
-                dampingRatio = 0.84f,
-                stiffness = Spring.StiffnessMedium
-            )
-        ) + fadeIn(
-            animationSpec = tween(durationMillis = 200, easing = FastEase)
+            animationSpec = tween(durationMillis = 260, easing = FastEase),
+            expandFrom = Alignment.Top,
+            clip = true
         )
 
     fun cardExpandExit(): ExitTransition =
         shrinkVertically(
-            animationSpec = spring(
-                dampingRatio = 0.88f,
-                stiffness = Spring.StiffnessMedium
-            )
-        ) + fadeOut(
-            animationSpec = tween(durationMillis = 140, easing = FastEase)
+            animationSpec = tween(durationMillis = 220, easing = FastEase),
+            shrinkTowards = Alignment.Top,
+            clip = true
         )
 
     fun tabContentTransform(direction: Int = 1): ContentTransform {
