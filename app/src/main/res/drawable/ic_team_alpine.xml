@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Dark Navy Circular Badge -->
+    <path
+        android:fillColor="#0F1E36"
+        android:strokeColor="#284A7E"
+        android:strokeWidth="2.5"
+        android:pathData="M 50,5 A 45,45 0 1,0 50,95 A 45,45 0 1,0 50,5 Z" />
+
+    <!-- Stylized Alpine 'A' Chevron -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 53,19 L 76,76 L 64.5,76 L 52,41 L 34.5,76 L 23,76 Z" />
+
+    <!-- Pink Accent Crossbar Arrow -->
+    <path
+        android:fillColor="#FF87BC"
+        android:pathData="M 20,58 L 76,51.5 L 82,55.5 L 74,60.5 L 21,64.5 Z" />
+</vector>

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -39,7 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +54,7 @@ import com.reva2473.f1widget.domain.model.*
 import com.reva2473.f1widget.ui.components.ApexMotion
 import com.reva2473.f1widget.ui.components.BroadcastFlagBannerType
 import com.reva2473.f1widget.ui.components.CircularHeaderButton
+import com.reva2473.f1widget.ui.components.DataFreshnessPill
 import com.reva2473.f1widget.ui.components.DriverPortraitAvatar
 import com.reva2473.f1widget.ui.components.LiveTrackMapCanvas
 import com.reva2473.f1widget.ui.components.MiniSectorBars
@@ -108,13 +112,18 @@ private fun <T> buildUniqueKeyedItems(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveTimingScreen(
     sessionState: LiveSessionState,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
+    lastUpdatedEpochMs: Long = 0L,
+    onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var selectedDriverCode by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSubTab by rememberSaveable { mutableStateOf("Track") }
     var isIntervalMode by rememberSaveable { mutableStateOf(false) } // false = Leader, true = Interval
@@ -306,14 +315,35 @@ fun LiveTimingScreen(
                 )
             }
         ) { innerPadding ->
-            LazyColumn(
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 3-Column Stat Box: Q1 LEFT | BEST · VER (Purple) | ON TRACK
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (lastUpdatedEpochMs > 0L || isRefreshing) {
+                        item(key = "freshness_pill") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DataFreshnessPill(
+                                    lastUpdatedEpochMs = lastUpdatedEpochMs,
+                                    isRefreshing = isRefreshing,
+                                    isLive = sessionState.isLive
+                                )
+                            }
+                        }
+                    }
+
+                    // 3-Column Stat Box: Q1 LEFT | BEST · VER (Purple) | ON TRACK
                 item(key = "stat_three_col_box") {
                     LiveStatThreeColumnBox(
                         shortSessionCode = sessionState.shortSessionCode,
@@ -347,6 +377,7 @@ fun LiveTimingScreen(
                                 sessionState = sessionState,
                                 selectedDriverCode = validSelectedDriverCode,
                                 onDriverSelected = { code ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     selectedDriverCode = if (validSelectedDriverCode == code) null else code
                                 }
                             )
@@ -388,6 +419,7 @@ fun LiveTimingScreen(
                                 isIntervalMode = isIntervalMode,
                                 isSelected = driver.code == validSelectedDriverCode,
                                 onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     selectedDriverCode = if (validSelectedDriverCode == driver.code) null else driver.code
                                 },
                                 modifier = Modifier.animateItem()
@@ -507,6 +539,7 @@ fun LiveTimingScreen(
                             .height(72.dp)
                     )
                 }
+            }
             }
         }
     }

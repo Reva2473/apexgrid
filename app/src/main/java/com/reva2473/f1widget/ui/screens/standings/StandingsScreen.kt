@@ -55,11 +55,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +77,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +92,7 @@ import com.reva2473.f1widget.domain.model.DriverStanding
 import com.reva2473.f1widget.domain.model.F1TeamId
 import com.reva2473.f1widget.ui.components.ApexMotion
 import com.reva2473.f1widget.ui.components.CircularHeaderButton
+import com.reva2473.f1widget.ui.components.DataFreshnessPill
 import com.reva2473.f1widget.ui.components.DriverPortraitAvatar
 import com.reva2473.f1widget.ui.components.FloatingPillBottomBar
 import com.reva2473.f1widget.ui.components.P1TRadialBackground
@@ -174,6 +179,7 @@ private fun formatConstructorGap(gapToP1: String): String {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StandingsScreen(
     modifier: Modifier = Modifier,
@@ -188,8 +194,11 @@ fun StandingsScreen(
     onBackClick: () -> Unit = {},
     onTabSelected: (String) -> Unit = {},
     navigationToken: Int = 0,
-    onRefresh: (() -> Unit)? = null
+    isRefreshing: Boolean = false,
+    lastUpdatedEpochMs: Long = 0L,
+    onRefresh: () -> Unit = {}
 ) {
+    val haptic = LocalHapticFeedback.current
     var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var lastAppliedInitialTab by rememberSaveable { mutableStateOf(initialTab) }
     var lastAppliedNavigationToken by rememberSaveable { mutableStateOf(navigationToken) }
@@ -228,6 +237,7 @@ fun StandingsScreen(
                 onOpenYearPicker = { yearPickerOpen = true },
                 onBackClick = onBackClick,
                 onToggleTab = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     selectedTab = if (selectedTab == StandingsTab.DRIVERS) {
                         StandingsTab.CONSTRUCTORS
                     } else {
@@ -248,7 +258,11 @@ fun StandingsScreen(
                     options = listOf("Drivers", "Constructors"),
                     selectedIndex = if (selectedTab == StandingsTab.DRIVERS) 0 else 1,
                     onSelect = { index ->
-                        selectedTab = if (index == 0) StandingsTab.DRIVERS else StandingsTab.CONSTRUCTORS
+                        val nextTab = if (index == 0) StandingsTab.DRIVERS else StandingsTab.CONSTRUCTORS
+                        if (nextTab != selectedTab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTab = nextTab
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -256,9 +270,23 @@ fun StandingsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (lastUpdatedEpochMs > 0L || isRefreshing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DataFreshnessPill(
+                        lastUpdatedEpochMs = lastUpdatedEpochMs,
+                        isRefreshing = isRefreshing
+                    )
+                }
+            }
 
-            // LOADING, EMPTY/ERROR, OR LIST OF CARDS
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // LOADING, EMPTY/ERROR, OR LIST OF CARDS WITH PULL-TO-REFRESH
             if (isLoading) {
                 StandingsLoadingCard(
                     selectedYear = selectedYear,
@@ -269,18 +297,23 @@ fun StandingsScreen(
                         .padding(bottom = listBottomPadding)
                 )
             } else {
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        ApexMotion.tabContentTransform(
-                            if (targetState == StandingsTab.CONSTRUCTORS) 1 else -1
-                        )
-                    },
-                    label = "StandingsTabTransition",
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefresh,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                ) { tab ->
+                ) {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            ApexMotion.tabContentTransform(
+                                if (targetState == StandingsTab.CONSTRUCTORS) 1 else -1
+                            )
+                        },
+                        label = "StandingsTabTransition",
+                        modifier = Modifier.fillMaxSize()
+                    ) { tab ->
                     when (tab) {
                         StandingsTab.DRIVERS -> {
                             if (errorMessage != null || activeDrivers.isEmpty()) {
@@ -337,6 +370,7 @@ fun StandingsScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -728,6 +762,7 @@ private fun DriverStandingCard(driver: DriverStanding, selectedYear: Int) {
         ),
         label = "DriverChevronRotation"
     )
+    val haptic = LocalHapticFeedback.current
     val isDark = P1TTheme.isDark
     val teamColor = resolveTeamColor(driver.team)
     val adaptiveTeamColor = P1TTheme.adaptiveTeamText(teamColor)
@@ -743,7 +778,10 @@ private fun DriverStandingCard(driver: DriverStanding, selectedYear: Int) {
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, P1TTheme.borderStandingCard, RoundedCornerShape(16.dp))
-            .clickable { isExpanded = !isExpanded }
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                isExpanded = !isExpanded
+            }
     ) {
         Box(
             modifier = Modifier
@@ -1154,6 +1192,7 @@ private fun ConstructorStandingCard(constructor: ConstructorStanding, selectedYe
         ),
         label = "ConstructorChevronRotation"
     )
+    val haptic = LocalHapticFeedback.current
     val isDark = P1TTheme.isDark
     val teamColor = resolveTeamColor(constructor.team)
     val adaptiveTeamColor = P1TTheme.adaptiveTeamText(teamColor)
@@ -1177,7 +1216,10 @@ private fun ConstructorStandingCard(constructor: ConstructorStanding, selectedYe
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, P1TTheme.borderStandingCard, RoundedCornerShape(16.dp))
-            .clickable { isExpanded = !isExpanded }
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                isExpanded = !isExpanded
+            }
     ) {
         Column(
             modifier = Modifier

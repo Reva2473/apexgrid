@@ -56,17 +56,36 @@ object LiveRaceNotificationController {
     const val ACTION_STOP_LIVE_RACE = "com.reva2473.f1widget.action.STOP_LIVE_RACE"
 
     private const val PREFS_NAME = "apexgrid_live_race_prefs"
+    private const val DISMISS_PREFS_NAME = "live_race_notif_prefs"
     private const val KEY_LAST_FINISHED_SESSION = "last_finished_session_key"
     private const val KEY_ACTIVE_LIVE_SESSION = "active_live_session_key"
+    private const val KEY_DISMISSED_SESSION = "dismissed_session_key"
     private const val LIVE_RACE_CHECK_WORK_NAME = "apexgrid_live_race_check"
     private const val EXTRA_TARGET_SCREEN = "EXTRA_TARGET_SCREEN"
     private const val TARGET_LIVE_TIMING = "LIVE_TIMING"
+    const val EXTRA_USER_DISMISSED = "extra_user_dismissed"
+    const val EXTRA_SESSION_KEY = "extra_session_key"
     internal const val EXTRA_INITIAL_TITLE = "extra_initial_title"
     internal const val EXTRA_INITIAL_SUMMARY = "extra_initial_summary"
     internal const val EXTRA_INITIAL_BIG_TEXT = "extra_initial_big_text"
+    internal const val EXTRA_INITIAL_PROGRESS_CURRENT = "extra_initial_progress_current"
+    internal const val EXTRA_INITIAL_PROGRESS_MAX = "extra_initial_progress_max"
+    private const val STOP_TRACKING_REQUEST_CODE = ONGOING_NOTIFICATION_ID + 100
     private const val BACKUP_CHECK_DELAY_MILLIS = 5L * 60_000L
     private const val ACTIVE_SESSION_WINDOW_MILLIS = 2L * 3_600_000L
     private const val BACKGROUND_POLL_DELAY_SECONDS = 60L
+
+    @Volatile
+    private var dismissedSessionKeyInMemory: String? = null
+
+    @Volatile
+    private var hasLoadedDismissedSessionKey: Boolean = false
+
+    internal enum class DismissalDecision {
+        ALLOW,
+        SUPPRESS,
+        CLEAR_AND_ALLOW
+    }
 
     private val TRACKED_SESSION_CODE_REGEX = Regex("""\b(q|q1|q2|q3|sq|sq1|sq2|sq3|spr|sr|qual)\b""")
 
@@ -119,6 +138,80 @@ object LiveRaceNotificationController {
     fun shouldShowOngoingNotification(state: LiveSessionState): Boolean =
         state.isLive && isTrackedLiveSession(state)
 
+    fun shouldShowOngoingNotification(
+        state: LiveSessionState,
+        dismissedSessionKey: String?
+    ): Boolean {
+        if (!shouldShowOngoingNotification(state)) return false
+        val sessionKey = LiveRaceNotificationFormatter.resolveSessionKey(state)
+        return evaluateDismissalState(sessionKey, dismissedSessionKey) != DismissalDecision.SUPPRESS
+    }
+
+    internal fun evaluateDismissalState(
+        currentSessionKey: String,
+        dismissedSessionKey: String?
+    ): DismissalDecision {
+        val dismissed = dismissedSessionKey?.trim().orEmpty()
+        if (dismissed.isEmpty()) return DismissalDecision.ALLOW
+        val current = currentSessionKey.trim()
+        if (current.isEmpty()) return DismissalDecision.ALLOW
+        return if (current == dismissed) {
+            DismissalDecision.SUPPRESS
+        } else {
+            DismissalDecision.CLEAR_AND_ALLOW
+        }
+    }
+
+    internal fun markSessionDismissed(context: Context, sessionKey: String) {
+        val normalized = sessionKey.trim()
+        if (normalized.isEmpty()) return
+        dismissedSessionKeyInMemory = normalized
+        hasLoadedDismissedSessionKey = true
+        context.applicationContext
+            .getSharedPreferences(DISMISS_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_DISMISSED_SESSION, normalized)
+            .apply()
+    }
+
+    internal fun clearDismissedSession(context: Context) {
+        dismissedSessionKeyInMemory = null
+        hasLoadedDismissedSessionKey = true
+        context.applicationContext
+            .getSharedPreferences(DISMISS_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_DISMISSED_SESSION)
+            .apply()
+    }
+
+    internal fun getDismissedSessionKey(context: Context): String? {
+        if (!hasLoadedDismissedSessionKey) {
+            dismissedSessionKeyInMemory = context.applicationContext
+                .getSharedPreferences(DISMISS_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_DISMISSED_SESSION, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            hasLoadedDismissedSessionKey = true
+        }
+        return dismissedSessionKeyInMemory
+    }
+
+    internal fun checkAndUpdateDismissalForSession(
+        context: Context,
+        state: LiveSessionState
+    ): Boolean {
+        val currentKey = LiveRaceNotificationFormatter.resolveSessionKey(state)
+        val dismissedKey = getDismissedSessionKey(context)
+        return when (evaluateDismissalState(currentKey, dismissedKey)) {
+            DismissalDecision.SUPPRESS -> true
+            DismissalDecision.CLEAR_AND_ALLOW -> {
+                clearDismissedSession(context)
+                false
+            }
+            DismissalDecision.ALLOW -> false
+        }
+    }
+
     fun ensureChannels(context: Context) {
         val appContext = context.applicationContext
         val notificationManager = appContext.getSystemService(NotificationManager::class.java)
@@ -157,6 +250,7 @@ object LiveRaceNotificationController {
     ): Boolean {
         val appContext = context.applicationContext
         if (!SessionReminderScheduler.hasNotificationPermission(appContext)) return false
+        if (state != null && checkAndUpdateDismissalForSession(appContext, state)) return false
         ensureChannels(appContext)
         val initialContent = state?.let {
             LiveRaceNotificationFormatter.formatOngoingRaceNotification(it, favoriteDriverCode)
@@ -168,6 +262,9 @@ object LiveRaceNotificationController {
                     putExtra(EXTRA_INITIAL_TITLE, initialContent.title)
                     putExtra(EXTRA_INITIAL_SUMMARY, initialContent.summaryText)
                     putExtra(EXTRA_INITIAL_BIG_TEXT, initialContent.bigText)
+                    putExtra(EXTRA_INITIAL_PROGRESS_CURRENT, initialContent.progressCurrent)
+                    putExtra(EXTRA_INITIAL_PROGRESS_MAX, initialContent.progressMax)
+                    putExtra(EXTRA_SESSION_KEY, initialContent.sessionKey)
                 }
             }
         return try {
@@ -222,6 +319,9 @@ object LiveRaceNotificationController {
     ) {
         val appContext = context.applicationContext
         if (shouldShowOngoingNotification(state)) {
+            if (checkAndUpdateDismissalForSession(appContext, state)) {
+                return
+            }
             markActiveLiveSession(appContext, state)
             startLiveRaceService(appContext, state, favoriteDriverCode)
         } else if (!LiveRaceForegroundService.isRunning && hasActiveLiveSession(appContext)) {
@@ -238,12 +338,21 @@ object LiveRaceNotificationController {
     }
 
     internal fun markActiveLiveSession(context: Context, state: LiveSessionState) {
-        val key = state.sessionKey.ifBlank { "${state.grandPrixName}_${state.sessionName}" }
+        val key = LiveRaceNotificationFormatter.resolveSessionKey(state)
+        if (key.isEmpty()) return
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_ACTIVE_LIVE_SESSION, key)
             .apply()
+    }
+
+    internal fun getActiveLiveSession(context: Context): String? {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_LIVE_SESSION, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
     }
 
     internal fun clearActiveLiveSession(context: Context) {
@@ -411,6 +520,23 @@ object LiveRaceNotificationController {
         )
     }
 
+    internal fun buildStopTrackingPendingIntent(
+        context: Context,
+        sessionKey: String
+    ): PendingIntent {
+        val stopIntent = Intent(context, LiveRaceForegroundService::class.java).apply {
+            action = ACTION_STOP_LIVE_RACE
+            putExtra(EXTRA_USER_DISMISSED, true)
+            putExtra(EXTRA_SESSION_KEY, sessionKey)
+        }
+        return PendingIntent.getService(
+            context,
+            STOP_TRACKING_REQUEST_CODE,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     internal fun buildOngoingNotification(
         context: Context,
         content: LiveRaceNotificationContent
@@ -420,12 +546,21 @@ object LiveRaceNotificationController {
             context = appContext,
             requestCode = ONGOING_NOTIFICATION_ID
         )
+        val stopPendingIntent = buildStopTrackingPendingIntent(
+            context = appContext,
+            sessionKey = content.sessionKey
+        )
+        val (progressMax, progressCurrent) = LiveRaceNotificationFormatter.computeLapProgress(
+            currentLap = content.progressCurrent,
+            totalLaps = content.progressMax
+        )
 
         return NotificationCompat.Builder(appContext, CHANNEL_LIVE_RACE_ONGOING)
             .setSmallIcon(R.drawable.ic_notification_f1)
             .setContentTitle(content.title)
             .setContentText(content.summaryText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content.bigText))
+            .setProgress(progressMax, progressCurrent, false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(true)
@@ -433,6 +568,7 @@ object LiveRaceNotificationController {
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentIntent)
+            .addAction(0, "Stop Tracking", stopPendingIntent)
             .build()
     }
 }
@@ -484,8 +620,25 @@ class LiveRaceForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == LiveRaceNotificationController.ACTION_STOP_LIVE_RACE) {
+            val userDismissed = intent.getBooleanExtra(
+                LiveRaceNotificationController.EXTRA_USER_DISMISSED,
+                false
+            )
+            if (userDismissed) {
+                val dismissedKey = intent.getStringExtra(LiveRaceNotificationController.EXTRA_SESSION_KEY)
+                    ?.trim()
+                    .orEmpty()
+                    .ifEmpty {
+                        LiveRaceNotificationController.getActiveLiveSession(applicationContext).orEmpty()
+                    }
+                if (dismissedKey.isNotEmpty()) {
+                    LiveRaceNotificationController.markSessionDismissed(applicationContext, dismissedKey)
+                }
+            }
             LiveRaceNotificationController.clearActiveLiveSession(applicationContext)
             stopForegroundCompat()
+            NotificationManagerCompat.from(this)
+                .cancel(LiveRaceNotificationController.ONGOING_NOTIFICATION_ID)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -501,12 +654,26 @@ class LiveRaceForegroundService : Service() {
         val initialBigText = intent?.getStringExtra(LiveRaceNotificationController.EXTRA_INITIAL_BIG_TEXT)
             ?.takeIf { it.isNotBlank() }
             ?: initialSummary
+        val initialProgressCurrent = intent?.getIntExtra(
+            LiveRaceNotificationController.EXTRA_INITIAL_PROGRESS_CURRENT,
+            0
+        ) ?: 0
+        val initialProgressMax = intent?.getIntExtra(
+            LiveRaceNotificationController.EXTRA_INITIAL_PROGRESS_MAX,
+            0
+        ) ?: 0
+        val initialSessionKey = intent?.getStringExtra(
+            LiveRaceNotificationController.EXTRA_SESSION_KEY
+        ).orEmpty()
 
         val initialContent = LiveRaceNotificationContent(
             title = initialTitle,
             summaryText = initialSummary,
             expandedLines = initialBigText.lines(),
-            bigText = initialBigText
+            bigText = initialBigText,
+            progressCurrent = initialProgressCurrent,
+            progressMax = initialProgressMax,
+            sessionKey = initialSessionKey
         )
         try {
             startForegroundCompat(
@@ -546,6 +713,14 @@ class LiveRaceForegroundService : Service() {
                 val favCode = repository.userPreferencesFlow.first().favoriteDriverCode
 
                 if (LiveRaceNotificationController.shouldShowOngoingNotification(state)) {
+                    if (LiveRaceNotificationController.checkAndUpdateDismissalForSession(applicationContext, state)) {
+                        LiveRaceNotificationController.clearActiveLiveSession(applicationContext)
+                        stopForegroundCompat()
+                        NotificationManagerCompat.from(this)
+                            .cancel(LiveRaceNotificationController.ONGOING_NOTIFICATION_ID)
+                        stopSelf()
+                        break
+                    }
                     hasObservedLiveSession = true
                     lastLiveSessionState = state
                     consecutiveNonLivePolls = 0

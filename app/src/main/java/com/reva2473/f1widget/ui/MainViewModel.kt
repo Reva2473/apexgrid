@@ -76,6 +76,8 @@ data class MainUiState(
     val canNavigateBack: Boolean = false,
     val selectedYear: Int = 2026,
     val isStandingsLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val lastUpdatedEpochMs: Long = 0L,
     val standingsError: String? = null,
     val standingsInitialTab: StandingsTab = StandingsTab.DRIVERS,
     val raceWeekendInitialTab: WeekendFilterTab = WeekendFilterTab.WEEKEND_SCHEDULE,
@@ -329,6 +331,9 @@ class MainViewModel(
     fun refreshAll(forceRefresh: Boolean = false) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
+            if (forceRefresh) {
+                _uiState.update { it.copy(isRefreshing = true) }
+            }
             try {
                 val (nextWeekend, drivers, constructors, live, schedule2026, latestCompleted) = coroutineScope {
                     val nextDeferred = async { repository.getNextRaceWeekend() }
@@ -367,13 +372,16 @@ class MainViewModel(
                     else -> nextWeekend
                 }
 
-                lastFullRefreshMillis = System.currentTimeMillis()
+                val nowMs = System.currentTimeMillis()
+                lastFullRefreshMillis = nowMs
                 wasPreviouslyLive = live.isLive
                 _liveSessionFlow.value = live
                 _uiState.update { current ->
                     val updatedSelectedGp = savedStateHandle.get<String>(KEY_SELECTED_GP_NAME) ?: current.selectedGrandPrix
                     if (current.selectedYear == 2026) {
                         current.copy(
+                            isRefreshing = false,
+                            lastUpdatedEpochMs = nowMs,
                             raceWeekend = targetWeekend,
                             selectedGrandPrix = updatedSelectedGp,
                             lastCompletedRace = latestCompleted,
@@ -386,6 +394,8 @@ class MainViewModel(
                         )
                     } else {
                         current.copy(
+                            isRefreshing = false,
+                            lastUpdatedEpochMs = nowMs,
                             raceWeekend = targetWeekend,
                             selectedGrandPrix = updatedSelectedGp,
                             lastCompletedRace = latestCompleted,
@@ -406,6 +416,8 @@ class MainViewModel(
                 throw e
             } catch (_: Throwable) {
                 // Fall back to seed defaults already populated in MainUiState
+            } finally {
+                _uiState.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
             }
         }
     }

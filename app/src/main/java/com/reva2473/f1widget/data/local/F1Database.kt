@@ -334,6 +334,7 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
         val SESSION_REMINDERS = booleanPreferencesKey("session_reminders")
         val LAP_RECORD_ALERTS = booleanPreferencesKey("lap_record_alerts")
         val OFFLINE_CACHE = booleanPreferencesKey("offline_cache")
+        val WIDGET_GLASS_BACKGROUND = booleanPreferencesKey("widget_glass_background")
         val REMINDER_SESSION_KEYS = stringSetPreferencesKey("reminder_session_keys")
     }
 
@@ -363,7 +364,8 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
                 pitRadioAlertsEnabled = prefs[Keys.PIT_RADIO_ALERTS] ?: true,
                 sessionRemindersEnabled = prefs[Keys.SESSION_REMINDERS] ?: true,
                 lapRecordAlertsEnabled = prefs[Keys.LAP_RECORD_ALERTS] ?: true,
-                offlineCacheEnabled = prefs[Keys.OFFLINE_CACHE] ?: true
+                offlineCacheEnabled = prefs[Keys.OFFLINE_CACHE] ?: true,
+                widgetGlassBackground = prefs[Keys.WIDGET_GLASS_BACKGROUND] ?: false
             )
         }
 
@@ -400,6 +402,7 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
             preferences[Keys.SESSION_REMINDERS] = prefs.sessionRemindersEnabled
             preferences[Keys.LAP_RECORD_ALERTS] = prefs.lapRecordAlertsEnabled
             preferences[Keys.OFFLINE_CACHE] = prefs.offlineCacheEnabled
+            preferences[Keys.WIDGET_GLASS_BACKGROUND] = prefs.widgetGlassBackground
         }
     }
 
@@ -448,6 +451,12 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
     suspend fun updateOfflineCache(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.OFFLINE_CACHE] = enabled
+        }
+    }
+
+    suspend fun updateWidgetGlassBackground(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WIDGET_GLASS_BACKGROUND] = enabled
         }
     }
 

@@ -254,6 +254,69 @@ class LiveRaceNotificationAndFallbackTest {
         assertTrue(content.title.contains("8:21"))
         assertTrue(content.summaryText.contains("P1 VER"))
         assertTrue(content.summaryText.contains("★ P7 HAM"))
+        assertEquals(0, content.progressMax)
+        assertEquals(0, content.progressCurrent)
+    }
+
+    @Test
+    fun computeLapProgress_returnsClampedProgressForRaceAndZeroForQualifyingOrPreLap() {
+        assertEquals(58 to 34, LiveRaceNotificationFormatter.computeLapProgress(currentLap = 34, totalLaps = 58))
+        assertEquals(58 to 58, LiveRaceNotificationFormatter.computeLapProgress(currentLap = 60, totalLaps = 58))
+        assertEquals(0 to 0, LiveRaceNotificationFormatter.computeLapProgress(currentLap = 0, totalLaps = 58))
+        assertEquals(0 to 0, LiveRaceNotificationFormatter.computeLapProgress(currentLap = 5, totalLaps = 0))
+        assertEquals(0 to 0, LiveRaceNotificationFormatter.computeLapProgress(currentLap = 0, totalLaps = 0))
+
+        val raceContent = LiveRaceNotificationFormatter.formatOngoingRaceNotification(
+            state = sampleLiveState(currentLap = 34, totalLaps = 58).copy(sessionKey = "9662"),
+            favoriteDriverCode = "HAM"
+        )
+        assertEquals(58, raceContent.progressMax)
+        assertEquals(34, raceContent.progressCurrent)
+        assertEquals("9662", raceContent.sessionKey)
+    }
+
+    @Test
+    fun dismissalSuppression_suppressesSameSessionAndClearsForDifferentSession() {
+        assertEquals(
+            LiveRaceNotificationController.DismissalDecision.ALLOW,
+            LiveRaceNotificationController.evaluateDismissalState("9662", null)
+        )
+        assertEquals(
+            LiveRaceNotificationController.DismissalDecision.ALLOW,
+            LiveRaceNotificationController.evaluateDismissalState("9662", "")
+        )
+        assertEquals(
+            LiveRaceNotificationController.DismissalDecision.SUPPRESS,
+            LiveRaceNotificationController.evaluateDismissalState("9662", "9662")
+        )
+        assertEquals(
+            LiveRaceNotificationController.DismissalDecision.CLEAR_AND_ALLOW,
+            LiveRaceNotificationController.evaluateDismissalState("9663", "9662")
+        )
+        assertEquals(
+            LiveRaceNotificationController.DismissalDecision.ALLOW,
+            LiveRaceNotificationController.evaluateDismissalState("", "9662")
+        )
+
+        val raceSession = sampleLiveState().copy(sessionKey = "9662")
+        val nextSession = sampleLiveState().copy(sessionKey = "9663")
+        val fallbackKeySession = sampleLiveState().copy(sessionKey = "")
+
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(raceSession, "9662"))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(nextSession, "9662"))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(raceSession, null))
+        assertFalse(
+            LiveRaceNotificationController.shouldShowOngoingNotification(
+                fallbackKeySession,
+                "Abu Dhabi Grand Prix_Race"
+            )
+        )
+        assertTrue(
+            LiveRaceNotificationController.shouldShowOngoingNotification(
+                fallbackKeySession,
+                "Abu Dhabi Grand Prix_Qualifying"
+            )
+        )
     }
 
     @Test

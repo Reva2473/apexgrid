@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- White Circular Badge with Subtle Neutral Rim -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#B8BCC6"
+        android:strokeWidth="3.0"
+        android:pathData="M 50,5 A 45,45 0 1,0 50,95 A 45,45 0 1,0 50,5 Z" />
+
+    <!-- Clipped Red Horizontal Racing Stripe -->
+    <path
+        android:fillColor="#E1251B"
+        android:pathData="M 7.7,40 L 92.3,40 A 43.5,43.5 0 0,1 92.3,60 L 7.7,60 A 43.5,43.5 0 0,1 7.7,40 Z" />
+
+    <!-- White Halo Behind Bold 'H' -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:pathData="M 31,26 L 42,26 L 40.4,45 L 60.4,45 L 62,26 L 73,26 L 69,74 L 58,74 L 59.6,55 L 39.6,55 L 38,74 L 27,74 Z" />
+
+    <!-- Bold Slanted Charcoal 'H' -->
+    <path
+        android:fillColor="#1E2024"
+        android:pathData="M 31,26 L 42,26 L 40.4,45 L 60.4,45 L 62,26 L 73,26 L 69,74 L 58,74 L 59.6,55 L 39.6,55 L 38,74 L 27,74 Z" />
+</vector>

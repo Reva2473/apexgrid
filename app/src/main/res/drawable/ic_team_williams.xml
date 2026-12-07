@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Williams Deep Navy Circular Badge -->
+    <path
+        android:fillColor="#041E42"
+        android:strokeColor="#00A0DE"
+        android:strokeWidth="2.5"
+        android:pathData="M 50,5 A 45,45 0 1,0 50,95 A 45,45 0 1,0 50,5 Z" />
+
+    <!-- Geometric Williams 'W' Base -->
+    <path
+        android:fillColor="#00A0DE"
+        android:pathData="M 18,31 L 29,31 L 37.5,57 L 45.5,35 L 54.5,35 L 62.5,57 L 71,31 L 82,31 L 67.5,71 L 57.5,71 L 50,49 L 42.5,71 L 32.5,71 Z" />
+
+    <!-- Bright Cyan Highlight on Forward Chevrons -->
+    <path
+        android:fillColor="#64C4FF"
+        android:pathData="M 45.5,35 L 54.5,35 L 62.5,57 L 71,31 L 82,31 L 67.5,71 L 57.5,71 Z" />
+</vector>

@@ -62,14 +62,18 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,7 +84,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -97,6 +103,7 @@ import com.reva2473.f1widget.domain.model.TyreCompound
 import com.reva2473.f1widget.ui.theme.LocalF1Accent
 import com.reva2473.f1widget.ui.theme.P1TColors
 import com.reva2473.f1widget.ui.theme.P1TTheme
+import kotlinx.coroutines.delay
 
 /**
  * Shared fluid spring & easing motion tokens for ApexGrid.
@@ -269,6 +276,7 @@ fun FloatingPillBottomBar(
     val surfaceColor = if (isDark) Color(0xF0111116) else MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outline
     val inactiveTint = if (isDark) P1TColors.TextSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+    val haptic = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
@@ -317,7 +325,12 @@ fun FloatingPillBottomBar(
                             modifier = Modifier.size(21.dp)
                         )
                     },
-                    onClick = { onSelectTab("Home") }
+                    onClick = {
+                        if (!isHomeSelected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onSelectTab("Home")
+                    }
                 )
 
                 val isStandingsSelected = currentTab.equals("Standings", ignoreCase = true)
@@ -336,7 +349,12 @@ fun FloatingPillBottomBar(
                             modifier = Modifier.size(21.dp)
                         )
                     },
-                    onClick = { onSelectTab("Standings") }
+                    onClick = {
+                        if (!isStandingsSelected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onSelectTab("Standings")
+                    }
                 )
 
                 val isSeasonSelected = currentTab.equals("Season", ignoreCase = true) ||
@@ -356,7 +374,12 @@ fun FloatingPillBottomBar(
                             modifier = Modifier.size(21.dp)
                         )
                     },
-                    onClick = { onSelectTab("Season") }
+                    onClick = {
+                        if (!isSeasonSelected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onSelectTab("Season")
+                    }
                 )
 
                 val isSettingsSelected = currentTab.equals("Settings", ignoreCase = true)
@@ -375,7 +398,12 @@ fun FloatingPillBottomBar(
                             modifier = Modifier.size(21.dp)
                         )
                     },
-                    onClick = { onSelectTab("Settings") }
+                    onClick = {
+                        if (!isSettingsSelected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onSelectTab("Settings")
+                    }
                 )
             }
         }
@@ -859,4 +887,91 @@ private fun SectorBarItem(status: SectorStatus) {
                 contentDescription = status.name
             }
     )
+}
+
+/**
+ * Subtle, minimal data freshness indicator pill showing relative sync age or active refresh state.
+ * Renders nothing when [lastUpdatedEpochMs] <= 0L and [isRefreshing] is false.
+ */
+@Composable
+fun DataFreshnessPill(
+    lastUpdatedEpochMs: Long,
+    isRefreshing: Boolean,
+    isLive: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    if (lastUpdatedEpochMs <= 0L && !isRefreshing) return
+
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lastUpdatedEpochMs) {
+        if (lastUpdatedEpochMs > 0L) {
+            while (true) {
+                nowEpochMs = System.currentTimeMillis()
+                delay(15_000L)
+            }
+        }
+    }
+
+    val label = when {
+        isRefreshing -> "Refreshing..."
+        else -> {
+            val elapsedSec = ((nowEpochMs - lastUpdatedEpochMs).coerceAtLeast(0L) / 1000L)
+            if (isLive) {
+                when {
+                    elapsedSec < 10L -> "LIVE · Just now"
+                    elapsedSec < 60L -> "LIVE · ${elapsedSec}s ago"
+                    elapsedSec < 3600L -> "LIVE · ${elapsedSec / 60L}m ago"
+                    else -> "LIVE · ${elapsedSec / 3600L}h ago"
+                }
+            } else {
+                when {
+                    elapsedSec < 10L -> "Updated just now"
+                    elapsedSec < 60L -> "Updated ${elapsedSec}s ago"
+                    elapsedSec < 3600L -> "Updated ${elapsedSec / 60L}m ago"
+                    else -> "Updated ${elapsedSec / 3600L}h ago"
+                }
+            }
+        }
+    }
+
+    val primaryAccent = LocalF1Accent.current.primaryAccent
+    val adaptiveAccent = P1TTheme.adaptiveTeamText(primaryAccent)
+    val showLiveTint = isLive && !isRefreshing
+    val bgColor = if (showLiveTint) P1TTheme.redFlagBg else P1TTheme.pillBg
+    val borderColor = if (showLiveTint) P1TTheme.redFlagBorder else P1TTheme.pillBorder
+    val textColor = if (showLiveTint) P1TTheme.accentRed else P1TTheme.textMuted
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (isRefreshing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(10.dp),
+                strokeWidth = 1.5.dp,
+                color = adaptiveAccent
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(if (showLiveTint) P1TTheme.accentRed else P1TTheme.sectorGreen.copy(alpha = 0.85f))
+            )
+        }
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }

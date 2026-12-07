@@ -50,9 +50,11 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -85,6 +87,7 @@ import com.reva2473.f1widget.domain.model.SessionScheduleItem
 import com.reva2473.f1widget.ui.components.BroadcastFlagBannerType
 import com.reva2473.f1widget.ui.components.CircularHeaderButton
 import com.reva2473.f1widget.ui.components.CircuitOutlineCanvas
+import com.reva2473.f1widget.ui.components.DataFreshnessPill
 import com.reva2473.f1widget.ui.components.DriverPortraitAvatar
 import com.reva2473.f1widget.ui.components.FloatingPillBottomBar
 import com.reva2473.f1widget.ui.components.LiveTrackMapCanvas
@@ -135,6 +138,7 @@ private fun parseLapTimeSeconds(time: String): Double? {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
@@ -152,7 +156,10 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit = {},
     onTabSelected: (String) -> Unit = {},
     onLastRaceTap: () -> Unit = onNavigateToWeekend,
-    onArchiveTap: () -> Unit = onNavigateToStandings
+    onArchiveTap: () -> Unit = onNavigateToStandings,
+    isRefreshing: Boolean = false,
+    lastUpdatedEpochMs: Long = 0L,
+    onRefresh: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val activeLiveDrivers = liveSession?.drivers.orEmpty()
@@ -176,59 +183,82 @@ fun HomeScreen(
                 onNavigateToSettings = onNavigateToSettings
             )
 
-            // SCROLLABLE BODY
-            Column(
+            // SCROLLABLE BODY WITH PULL-TO-REFRESH
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(scrollState)
+                    .fillMaxWidth()
             ) {
-                // 2. HERO HORIZONTAL PAGER (5 equalized slides)
-                HomeHeroPager(
-                    weekend = activeWeekend,
-                    sessions = activeWeekend.sessions,
-                    driverLeader = driverStandings?.firstOrNull(),
-                    constructorLeader = constructorStandings?.firstOrNull(),
-                    lastCompletedRace = lastCompletedRace,
-                    lastRaceResults = effectiveLastRaceResults,
-                    onSlideTap = onNavigateToWeekend,
-                    onStandingsTap = onNavigateToStandings,
-                    onLastRaceTap = onLastRaceTap,
-                    onArchiveTap = onArchiveTap
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 3. EXPLORE F1 STATS CARD
-                ExploreF1StatsCard(
-                    driverStandings = driverStandings,
-                    onClick = onNavigateToExplore
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 4. LIVE SESSION TRACK MAP CARD
-                LiveTrackSummaryCard(
-                    liveSession = liveSession,
-                    weekend = activeWeekend,
-                    drivers = activeLiveDrivers,
-                    onOpenLiveTiming = onNavigateToLiveTiming
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 5. BENTO RACE WEEKEND SUMMARY CARD
-                HomeBentoCard(
-                    weekend = activeWeekend,
-                    driverStandings = driverStandings,
-                    liveSession = liveSession,
-                    onClick = onNavigateToWeekend
-                )
-
-                Spacer(
+                Column(
                     modifier = Modifier
-                        .navigationBarsPadding()
-                        .height(96.dp)
-                )
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                ) {
+                    if (lastUpdatedEpochMs > 0L || isRefreshing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DataFreshnessPill(
+                                lastUpdatedEpochMs = lastUpdatedEpochMs,
+                                isRefreshing = isRefreshing,
+                                isLive = liveSession?.isLive == true
+                            )
+                        }
+                    }
+
+                    // 2. HERO HORIZONTAL PAGER (5 equalized slides)
+                    HomeHeroPager(
+                        weekend = activeWeekend,
+                        sessions = activeWeekend.sessions,
+                        driverLeader = driverStandings?.firstOrNull(),
+                        constructorLeader = constructorStandings?.firstOrNull(),
+                        lastCompletedRace = lastCompletedRace,
+                        lastRaceResults = effectiveLastRaceResults,
+                        onSlideTap = onNavigateToWeekend,
+                        onStandingsTap = onNavigateToStandings,
+                        onLastRaceTap = onLastRaceTap,
+                        onArchiveTap = onArchiveTap
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // 3. EXPLORE F1 STATS CARD
+                    ExploreF1StatsCard(
+                        driverStandings = driverStandings,
+                        onClick = onNavigateToExplore
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // 4. LIVE SESSION TRACK MAP CARD
+                    LiveTrackSummaryCard(
+                        liveSession = liveSession,
+                        weekend = activeWeekend,
+                        drivers = activeLiveDrivers,
+                        onOpenLiveTiming = onNavigateToLiveTiming
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // 5. BENTO RACE WEEKEND SUMMARY CARD
+                    HomeBentoCard(
+                        weekend = activeWeekend,
+                        driverStandings = driverStandings,
+                        liveSession = liveSession,
+                        onClick = onNavigateToWeekend
+                    )
+
+                    Spacer(
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .height(96.dp)
+                    )
+                }
             }
         }
 

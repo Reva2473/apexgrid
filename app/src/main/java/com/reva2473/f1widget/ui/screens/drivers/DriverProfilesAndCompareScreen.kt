@@ -71,7 +71,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -1200,6 +1202,65 @@ private fun isSameDriverRecord(a: DriverCareerComparison, b: DriverCareerCompari
         a.code.equals(b.code, ignoreCase = true)
 }
 
+private enum class CompareMode(val label: String) {
+    CAREER("CAREER"),
+    SEASON_2026("2026 SEASON")
+}
+
+private fun findSeasonStanding(
+    driver: DriverCareerComparison,
+    standings: List<DriverStanding>
+): DriverStanding? {
+    if (standings.isEmpty()) return null
+    if (driver.driverId.isNotBlank()) {
+        standings.firstOrNull {
+            it.driverId.isNotBlank() && it.driverId.equals(driver.driverId, ignoreCase = true)
+        }?.let { return it }
+    }
+    if (driver.code.isNotBlank()) {
+        standings.firstOrNull {
+            it.code.isNotBlank() && it.code.equals(driver.code, ignoreCase = true)
+        }?.let { return it }
+    }
+    val targetLast = driver.lastName.trim()
+    if (targetLast.isNotBlank()) {
+        val targetFirst = driver.firstName.trim()
+        val lastMatches = standings.filter { standing ->
+            val standingLast = standing.lastName.trim().ifBlank {
+                resolveDriverFirstAndLastName(standing).second
+            }
+            standingLast.equals(targetLast, ignoreCase = true)
+        }
+        if (lastMatches.isNotEmpty()) {
+            if (targetFirst.isNotBlank()) {
+                lastMatches.firstOrNull { standing ->
+                    val standingFirst = standing.firstName.trim().ifBlank {
+                        resolveDriverFirstAndLastName(standing).first
+                    }
+                    standingFirst.equals(targetFirst, ignoreCase = true) ||
+                        standingFirst.contains(targetFirst, ignoreCase = true) ||
+                        targetFirst.contains(standingFirst, ignoreCase = true)
+                }?.let { return it }
+            }
+            if (lastMatches.size == 1 && targetFirst.isBlank()) {
+                return lastMatches.first()
+            }
+        }
+    }
+    return null
+}
+
+private fun resolveAvgPointsPerRace(standing: DriverStanding): Double {
+    if (standing.avgPtsPerRace > 0.0 && !standing.avgPtsPerRace.isNaN() && !standing.avgPtsPerRace.isInfinite()) {
+        return standing.avgPtsPerRace
+    }
+    return if (standing.racesCount > 0) {
+        (standing.points / standing.racesCount).coerceAtLeast(0.0)
+    } else {
+        0.0
+    }
+}
+
 /**
  * Screen 2: CompareDriversScreen
  */
@@ -1213,9 +1274,12 @@ fun CompareDriversScreen(
     onSwapDrivers: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    selectedYear: Int = 2026
+    selectedYear: Int = 2026,
+    seasonStandings: List<DriverStanding> = emptyList()
 ) {
+    val haptic = LocalHapticFeedback.current
     var showDriverPickerForSlot by remember { mutableStateOf<Int?>(null) }
+    var compareMode by rememberSaveable { mutableStateOf(CompareMode.CAREER) }
 
     val seedCareerDrivers = remember { SeedDataProvider.getDriverComparisons() }
     val isD1Career = remember(driver1, seedCareerDrivers) {
@@ -1223,6 +1287,16 @@ fun CompareDriversScreen(
     }
     val isD2Career = remember(driver2, seedCareerDrivers) {
         isCareerComparisonDriver(driver2, seedCareerDrivers)
+    }
+
+    val resolvedSeasonStandings = remember(seasonStandings) {
+        seasonStandings.ifEmpty { SeedDataProvider.getDriverStandings2026() }
+    }
+    val driver1SeasonStanding = remember(driver1, resolvedSeasonStandings) {
+        findSeasonStanding(driver1, resolvedSeasonStandings)
+    }
+    val driver2SeasonStanding = remember(driver2, resolvedSeasonStandings) {
+        findSeasonStanding(driver2, resolvedSeasonStandings)
     }
 
     val allAvailableDrivers = remember(availableDrivers) {
@@ -1267,7 +1341,10 @@ fun CompareDriversScreen(
         ) {
             CompareDriversHeaderBar(
                 onNavigateBack = onNavigateBack,
-                onSwapDrivers = onSwapDrivers
+                onSwapDrivers = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSwapDrivers()
+                }
             )
 
             LazyColumn(
@@ -1282,25 +1359,68 @@ fun CompareDriversScreen(
                     SplitHeroBanner(
                         driver1 = driver1,
                         driver2 = driver2,
-                        onPickDriver1 = { showDriverPickerForSlot = 1 },
-                        onPickDriver2 = { showDriverPickerForSlot = 2 }
+                        onPickDriver1 = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showDriverPickerForSlot = 1
+                        },
+                        onPickDriver2 = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showDriverPickerForSlot = 2
+                        }
                     )
                 }
 
-                // CAREER / SEASON STATISTICS Card
+                // Segmented Pill Toggle: CAREER | 2026 SEASON
                 item {
-                    CareerStatisticsCard(
-                        driver1 = driver1,
-                        driver2 = driver2,
-                        isD1Career = isD1Career,
-                        isD2Career = isD2Career,
-                        selectedYear = selectedYear
+                    CompareModeSegmentedToggle(
+                        selectedMode = compareMode,
+                        onModeSelected = { newMode ->
+                            if (newMode != compareMode) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                compareMode = newMode
+                            }
+                        }
                     )
                 }
 
-                // SUCCESS RATES Card
-                item {
-                    SuccessRatesCard(driver1 = driver1, driver2 = driver2)
+                if (compareMode == CompareMode.CAREER) {
+                    // CAREER / SEASON STATISTICS Card
+                    item {
+                        CareerStatisticsCard(
+                            driver1 = driver1,
+                            driver2 = driver2,
+                            isD1Career = isD1Career,
+                            isD2Career = isD2Career,
+                            selectedYear = selectedYear
+                        )
+                    }
+
+                    // SUCCESS RATES Card
+                    item {
+                        SuccessRatesCard(driver1 = driver1, driver2 = driver2)
+                    }
+                } else {
+                    // 2026 SEASON STATISTICS Card
+                    item {
+                        SeasonStatisticsCard(
+                            driver1 = driver1,
+                            driver2 = driver2,
+                            standing1 = driver1SeasonStanding,
+                            standing2 = driver2SeasonStanding
+                        )
+                    }
+
+                    // RECENT FORM (Last 3 Races) Card
+                    if (driver1SeasonStanding != null || driver2SeasonStanding != null) {
+                        item {
+                            SeasonRecentFormCard(
+                                driver1 = driver1,
+                                driver2 = driver2,
+                                standing1 = driver1SeasonStanding,
+                                standing2 = driver2SeasonStanding
+                            )
+                        }
+                    }
                 }
 
                 item {
@@ -1321,6 +1441,7 @@ fun CompareDriversScreen(
             currentSelectedDriver = if (slot == 1) driver1 else driver2,
             oppositeSelectedDriver = if (slot == 1) driver2 else driver1,
             onSelect = { selected ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (slot == 1) onSelectDriver1(selected) else onSelectDriver2(selected)
                 showDriverPickerForSlot = null
             },
@@ -1562,6 +1683,402 @@ private fun DriverCompareHeroCard(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+/**
+ * Sleek segmented pill toggle for switching between Career and 2026 Season comparison modes.
+ */
+@Composable
+private fun CompareModeSegmentedToggle(
+    selectedMode: CompareMode,
+    onModeSelected: (CompareMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryAccent = LocalF1Accent.current.primaryAccent
+    val adaptiveAccent = P1TTheme.adaptiveTeamText(primaryAccent)
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CompareMode.entries.forEach { mode ->
+                val isSelected = mode == selectedMode
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) P1TTheme.accentPillBg(primaryAccent) else Color.Transparent,
+                    animationSpec = tween(durationMillis = 200, easing = ApexMotion.FastEase),
+                    label = "compare_mode_bg_${mode.name}"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) adaptiveAccent.copy(alpha = 0.55f) else Color.Transparent,
+                    animationSpec = tween(durationMillis = 200, easing = ApexMotion.FastEase),
+                    label = "compare_mode_border_${mode.name}"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 200, easing = ApexMotion.FastEase),
+                    label = "compare_mode_text_${mode.name}"
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = bgColor,
+                    border = if (isSelected) BorderStroke(1.dp, borderColor) else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onModeSelected(mode) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = mode.label,
+                            color = textColor,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            letterSpacing = 0.9.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotOnGridInfoPill(
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = P1TTheme.pillBg,
+        border = BorderStroke(0.8.dp, P1TTheme.pillBorder),
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            color = P1TTheme.textMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+/**
+ * 2026 SEASON STATISTICS Card with dual horizontal comparison bars facing center
+ */
+@Composable
+private fun SeasonStatisticsCard(
+    driver1: DriverCareerComparison,
+    driver2: DriverCareerComparison,
+    standing1: DriverStanding?,
+    standing2: DriverStanding?
+) {
+    val color1 = Color((standing1?.team ?: driver1.team).colorHex)
+    val color2 = Color((standing2?.team ?: driver2.team).colorHex)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Text(
+                text = "2026 SEASON STATISTICS",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+
+            if (standing1 == null && standing2 == null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NotOnGridInfoPill(label = "Not on 2026 grid")
+                    Text(
+                        text = "${driver1.code.ifBlank { driver1.lastName }} and ${driver2.code.ifBlank { driver2.lastName }} are not competing in the 2026 season.",
+                        color = P1TTheme.textMuted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                if (standing1 == null || standing2 == null) {
+                    val missingCode = if (standing1 == null) {
+                        driver1.code.ifBlank { driver1.lastName }
+                    } else {
+                        driver2.code.ifBlank { driver2.lastName }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    NotOnGridInfoPill(label = "$missingCode · Not on 2026 grid")
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val pos1 = standing1?.position?.takeIf { it > 0 }
+                val pos2 = standing2?.position?.takeIf { it > 0 }
+                ComparisonStatRow(
+                    label = "Championship Position",
+                    val1 = pos1?.toDouble() ?: 0.0,
+                    val2 = pos2?.toDouble() ?: 0.0,
+                    text1 = pos1?.let { "P$it" } ?: "—",
+                    text2 = pos2?.let { "P$it" } ?: "—",
+                    color1 = color1,
+                    color2 = color2,
+                    lowerIsBetter = true
+                )
+
+                ComparisonStatRow(
+                    label = "Season Points",
+                    val1 = standing1?.points ?: 0.0,
+                    val2 = standing2?.points ?: 0.0,
+                    text1 = standing1?.let { formatCleanNumber(it.points) } ?: "—",
+                    text2 = standing2?.let { formatCleanNumber(it.points) } ?: "—",
+                    color1 = color1,
+                    color2 = color2
+                )
+
+                ComparisonStatRow(
+                    label = "Season Wins",
+                    val1 = standing1?.wins?.toDouble() ?: 0.0,
+                    val2 = standing2?.wins?.toDouble() ?: 0.0,
+                    text1 = standing1?.wins?.toString() ?: "—",
+                    text2 = standing2?.wins?.toString() ?: "—",
+                    color1 = color1,
+                    color2 = color2
+                )
+
+                ComparisonStatRow(
+                    label = "Season Podiums",
+                    val1 = standing1?.podiums?.toDouble() ?: 0.0,
+                    val2 = standing2?.podiums?.toDouble() ?: 0.0,
+                    text1 = standing1?.podiums?.toString() ?: "—",
+                    text2 = standing2?.podiums?.toString() ?: "—",
+                    color1 = color1,
+                    color2 = color2
+                )
+
+                ComparisonStatRow(
+                    label = "Pole Positions",
+                    val1 = standing1?.poles?.toDouble() ?: 0.0,
+                    val2 = standing2?.poles?.toDouble() ?: 0.0,
+                    text1 = standing1?.poles?.toString() ?: "—",
+                    text2 = standing2?.poles?.toString() ?: "—",
+                    color1 = color1,
+                    color2 = color2
+                )
+
+                val avg1 = standing1?.let(::resolveAvgPointsPerRace)
+                val avg2 = standing2?.let(::resolveAvgPointsPerRace)
+                ComparisonStatRow(
+                    label = "Avg Points / Race",
+                    val1 = avg1 ?: 0.0,
+                    val2 = avg2 ?: 0.0,
+                    text1 = avg1?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                    text2 = avg2?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                    color1 = color1,
+                    color2 = color2
+                )
+            }
+        }
+    }
+}
+
+/**
+ * RECENT FORM (Last 3 Races) Card for 2026 Season comparison mode.
+ */
+@Composable
+private fun SeasonRecentFormCard(
+    driver1: DriverCareerComparison,
+    driver2: DriverCareerComparison,
+    standing1: DriverStanding?,
+    standing2: DriverStanding?
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "RECENT FORM · LAST 3 RACES",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+
+            DriverRecentFormRow(
+                driver = driver1,
+                standing = standing1
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(P1TTheme.dividerSubtle)
+            )
+
+            DriverRecentFormRow(
+                driver = driver2,
+                standing = standing2
+            )
+        }
+    }
+}
+
+@Composable
+private fun DriverRecentFormRow(
+    driver: DriverCareerComparison,
+    standing: DriverStanding?
+) {
+    val teamColor = Color((standing?.team ?: driver.team).colorHex)
+    val adaptiveTeamColor = P1TTheme.adaptiveTeamText(teamColor)
+    val driverLabel = driver.code.ifBlank { driver.lastName.take(3).uppercase(Locale.ROOT) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(teamColor)
+            )
+            Text(
+                text = driverLabel,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        when {
+            standing == null -> {
+                NotOnGridInfoPill(label = "Not on 2026 grid")
+            }
+            standing.recentRaces.isNotEmpty() -> {
+                val races = standing.recentRaces.takeLast(3)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    races.forEach { race ->
+                        val posText = race.positionText.ifBlank {
+                            if (race.position > 0) "P${race.position}" else "—"
+                        }
+                        val (pillBg, pillBorder, pillTextColor) = when (race.position) {
+                            1 -> Triple(
+                                P1TColors.GoldTrophy.copy(alpha = if (P1TTheme.isDark) 0.22f else 0.16f),
+                                P1TColors.GoldTrophy.copy(alpha = 0.55f),
+                                if (P1TTheme.isDark) P1TColors.GoldTrophy else MaterialTheme.colorScheme.onSurface
+                            )
+                            2, 3 -> Triple(
+                                teamColor.copy(alpha = if (P1TTheme.isDark) 0.20f else 0.12f),
+                                adaptiveTeamColor.copy(alpha = 0.45f),
+                                adaptiveTeamColor
+                            )
+                            in 4..10 -> Triple(
+                                P1TTheme.pillBg,
+                                P1TTheme.pillBorder,
+                                MaterialTheme.colorScheme.onSurface
+                            )
+                            else -> Triple(
+                                P1TTheme.pillBg,
+                                P1TTheme.pillBorder,
+                                P1TTheme.textMuted
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = pillBg,
+                            border = BorderStroke(0.8.dp, pillBorder)
+                        ) {
+                            Text(
+                                text = posText,
+                                color = pillTextColor,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            standing.last3Summary.isNotBlank() -> {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = P1TTheme.pillBg,
+                    border = BorderStroke(0.8.dp, P1TTheme.pillBorder)
+                ) {
+                    Text(
+                        text = standing.last3Summary,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            else -> {
+                NotOnGridInfoPill(label = "No recent races")
+            }
         }
     }
 }

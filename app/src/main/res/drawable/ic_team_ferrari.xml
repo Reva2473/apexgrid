@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Canary Yellow Shield Base -->
+    <path
+        android:fillColor="#FFE000"
+        android:pathData="M 17,7 L 83,7 L 83,54 C 83,74 68,86 50,94 C 32,86 17,74 17,54 Z" />
+
+    <!-- Italian Tricolor Top Bar (Green, White, Red) -->
+    <path
+        android:fillColor="#009246"
+        android:pathData="M 18.2,8.2 L 39.4,8.2 L 39.4,18.5 L 18.2,18.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 39.4,8.2 L 60.6,8.2 L 60.6,18.5 L 39.4,18.5 Z" />
+    <path
+        android:fillColor="#CE2B37"
+        android:pathData="M 60.6,8.2 L 81.8,8.2 L 81.8,18.5 L 60.6,18.5 Z" />
+
+    <!-- Tricolor Divider Line -->
+    <path
+        android:strokeColor="#1A1A1A"
+        android:strokeWidth="1.5"
+        android:pathData="M 18,18.5 L 82,18.5" />
+
+    <!-- Crisp Shield Border -->
+    <path
+        android:strokeColor="#1A1A1A"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:pathData="M 17,7 L 83,7 L 83,54 C 83,74 68,86 50,94 C 32,86 17,74 17,54 Z" />
+
+    <!-- Prancing Horse Silhouette -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M 31.5,33.5 C 33.0,31.0 36.0,28.0 39.0,26.0 L 40.5,23.5 L 42.5,25.5 L 44.5,23.5 L 45.5,26.5 C 51.0,27.0 55.0,31.0 56.5,37.0 C 57.5,40.5 58.5,43.0 61.5,45.5 C 64.0,47.5 66.5,48.5 68.0,50.0 C 72.0,46.5 74.5,41.0 73.5,35.5 C 73.0,33.5 71.0,32.5 69.5,33.5 C 72.0,34.5 74.5,33.5 76.0,36.5 C 78.0,41.0 76.0,48.5 70.5,53.5 C 71.5,57.5 70.5,62.0 67.5,66.5 L 69.0,75.5 L 65.5,82.0 L 62.0,82.0 L 64.5,75.0 L 62.5,68.5 C 59.5,67.0 57.5,64.5 56.0,62.0 L 52.5,72.0 L 50.0,82.0 L 46.5,82.0 L 48.5,71.5 L 51.5,60.5 C 47.5,58.5 44.5,55.0 42.5,51.0 L 35.5,54.5 L 32.0,61.5 L 28.5,60.5 L 32.0,52.5 L 39.5,47.0 L 32.5,44.5 L 29.5,50.0 L 26.0,48.5 L 29.5,41.5 C 32.0,40.5 35.5,41.5 38.5,42.5 C 39.0,39.5 39.5,37.5 38.5,35.5 C 36.5,36.0 33.5,36.0 31.5,33.5 Z" />
+</vector>

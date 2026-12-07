@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- British Racing Green Circular Badge -->
+    <path
+        android:fillColor="#00594F"
+        android:strokeColor="#229971"
+        android:strokeWidth="2.5"
+        android:pathData="M 50,5 A 45,45 0 1,0 50,95 A 45,45 0 1,0 50,5 Z" />
+
+    <!-- Outstretched Layered Wings Silhouette -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M 11,39 C 24,35 38,34 50,34 C 62,34 76,35 89,39 L 83,47 L 78,48 L 74,54 L 68,55 L 64,61 L 50,66 L 36,61 L 32,55 L 26,54 L 22,48 L 17,47 Z" />
+
+    <!-- Feather Tier Accents -->
+    <path
+        android:strokeColor="#00594F"
+        android:strokeWidth="1.8"
+        android:pathData="M 17,46.5 L 83,46.5 M 26,53.5 L 74,53.5" />
+
+    <!-- Center Emblem Nameplate Bar -->
+    <path
+        android:fillColor="#003D36"
+        android:strokeColor="#C4D600"
+        android:strokeWidth="1.6"
+        android:pathData="M 32,37 L 68,37 L 68,45 L 32,45 Z" />
+
+    <!-- Stylized Center Wordmark Bar -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M 37.5,41 L 62.5,41" />
+</vector>

@@ -8,12 +8,36 @@ data class LiveRaceNotificationContent(
     val title: String,
     val summaryText: String,
     val expandedLines: List<String>,
-    val bigText: String
+    val bigText: String,
+    val progressCurrent: Int = 0,
+    val progressMax: Int = 0,
+    val sessionKey: String = ""
 )
 
 object LiveRaceNotificationFormatter {
 
     private val NUMERIC_SECONDS_REGEX = Regex("""^[+-]?\d+(\.\d+)?$""")
+
+    /**
+     * Computes `(progressMax, progressCurrent)` for the persistent notification's lap progress bar.
+     * Returns `0 to 0` when [totalLaps] <= 0 or [currentLap] <= 0 (e.g., Qualifying), which omits
+     * the progress bar when passed to `NotificationCompat.Builder.setProgress(0, 0, false)`.
+     */
+    fun computeLapProgress(currentLap: Int, totalLaps: Int): Pair<Int, Int> {
+        if (totalLaps <= 0 || currentLap <= 0) return 0 to 0
+        return totalLaps to currentLap.coerceIn(0, totalLaps)
+    }
+
+    /**
+     * Derives a stable session identifier for tracking active/dismissed/finished sessions.
+     */
+    fun resolveSessionKey(state: LiveSessionState): String {
+        val explicit = state.sessionKey.trim()
+        if (explicit.isNotEmpty()) return explicit
+        val gp = state.grandPrixName.trim()
+        val session = state.sessionName.trim()
+        return if (gp.isEmpty() && session.isEmpty()) "" else "${gp}_${session}"
+    }
 
     fun formatSplitTime(driver: LiveDriverTiming): String {
         if (driver.position == 1) return "LEADER"
@@ -88,11 +112,19 @@ object LiveRaceNotificationFormatter {
             }
         }
 
+        val (progressMax, progressCurrent) = computeLapProgress(
+            currentLap = state.currentLap,
+            totalLaps = state.totalLaps
+        )
+
         return LiveRaceNotificationContent(
             title = title,
             summaryText = summaryText,
             expandedLines = expandedLines,
-            bigText = expandedLines.joinToString("\n")
+            bigText = expandedLines.joinToString("\n"),
+            progressCurrent = progressCurrent,
+            progressMax = progressMax,
+            sessionKey = resolveSessionKey(state)
         )
     }
 
@@ -142,11 +174,19 @@ object LiveRaceNotificationFormatter {
             }
         }
 
+        val (progressMax, progressCurrent) = computeLapProgress(
+            currentLap = state.currentLap,
+            totalLaps = state.totalLaps
+        )
+
         return LiveRaceNotificationContent(
             title = title,
             summaryText = summaryText,
             expandedLines = expandedLines,
-            bigText = expandedLines.joinToString("\n")
+            bigText = expandedLines.joinToString("\n"),
+            progressCurrent = progressCurrent,
+            progressMax = progressMax,
+            sessionKey = resolveSessionKey(state)
         )
     }
 

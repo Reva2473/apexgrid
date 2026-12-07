@@ -2517,9 +2517,20 @@ fun TeamLogoBadge(
     modifier: Modifier = Modifier,
     sizeDp: Int = 22
 ) {
-    if (team == F1TeamId.RED_BULL) {
+    val vectorRes = when (team) {
+        F1TeamId.RED_BULL -> R.drawable.ic_team_red_bull
+        F1TeamId.FERRARI -> R.drawable.ic_team_ferrari
+        F1TeamId.RACING_BULLS -> R.drawable.ic_team_racing_bulls
+        F1TeamId.ALPINE -> R.drawable.ic_team_alpine
+        F1TeamId.ASTON_MARTIN -> R.drawable.ic_team_aston_martin
+        F1TeamId.CADILLAC -> R.drawable.ic_team_cadillac
+        F1TeamId.WILLIAMS -> R.drawable.ic_team_williams
+        F1TeamId.HAAS -> R.drawable.ic_team_haas
+        else -> null
+    }
+    if (vectorRes != null) {
         Image(
-            painter = painterResource(id = R.drawable.ic_team_red_bull),
+            painter = painterResource(id = vectorRes),
             contentDescription = team.displayName,
             contentScale = ContentScale.Fit,
             modifier = modifier.size(sizeDp.dp)
@@ -2527,14 +2538,6 @@ fun TeamLogoBadge(
         return
     }
     val isDark = LocalF1Accent.current.isDark
-    val haasPaint = remember {
-        android.graphics.Paint().apply {
-            isAntiAlias = true
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            textAlign = android.graphics.Paint.Align.CENTER
-            color = android.graphics.Color.parseColor("#222426")
-        }
-    }
     Canvas(modifier = modifier.size(sizeDp.dp)) {
         val w = size.width
         val h = size.height
@@ -2567,41 +2570,6 @@ fun TeamLogoBadge(
                 }
             }
 
-            F1TeamId.FERRARI -> {
-                // Ferrari Canary Yellow Shield with Tricolor Top Bar
-                val shieldPath = Path().apply {
-                    moveTo(cx - 0.70f * r, cy - 0.85f * r)
-                    lineTo(cx + 0.70f * r, cy - 0.85f * r)
-                    lineTo(cx + 0.70f * r, cy + 0.20f * r)
-                    cubicTo(cx + 0.65f * r, cy + 0.60f * r, cx + 0.20f * r, cy + 0.85f * r, cx, cy + 0.92f * r)
-                    cubicTo(cx - 0.20f * r, cy + 0.85f * r, cx - 0.65f * r, cy + 0.60f * r, cx - 0.70f * r, cy + 0.20f * r)
-                    close()
-                }
-                drawPath(shieldPath, color = Color(0xFFFFE000))
-                drawPath(shieldPath, color = Color.Black, style = Stroke(width = 0.8.dp.toPx()))
-
-                // Tricolor top bar (green, white, red)
-                val barW = 1.4f * r / 3f
-                drawRect(Color(0xFF009246), Offset(cx - 0.70f * r, cy - 0.85f * r), Size(barW, 0.22f * r))
-                drawRect(Color.White, Offset(cx - 0.70f * r + barW, cy - 0.85f * r), Size(barW, 0.22f * r))
-                drawRect(Color(0xFFCE2B37), Offset(cx - 0.70f * r + 2 * barW, cy - 0.85f * r), Size(barW, 0.22f * r))
-
-                // Black Prancing Horse Silhouette
-                val horsePath = Path().apply {
-                    moveTo(cx, cy - 0.40f * r)
-                    lineTo(cx + 0.20f * r, cy - 0.15f * r)
-                    lineTo(cx + 0.05f * r, cy + 0.10f * r)
-                    lineTo(cx + 0.22f * r, cy + 0.50f * r)
-                    lineTo(cx - 0.05f * r, cy + 0.45f * r)
-                    lineTo(cx - 0.20f * r, cy + 0.15f * r)
-                    lineTo(cx - 0.10f * r, cy - 0.10f * r)
-                    close()
-                }
-                drawPath(horsePath, color = Color.Black)
-            }
-
-            F1TeamId.RED_BULL -> Unit // Rendered above via ic_team_red_bull VectorDrawable
-
             F1TeamId.MCLAREN -> {
                 // McLaren Papaya Speedmark Boomerang Swoosh
                 val swooshPath = Path().apply {
@@ -2611,43 +2579,6 @@ fun TeamLogoBadge(
                     close()
                 }
                 drawPath(swooshPath, color = Color(0xFFFF8000))
-            }
-
-            F1TeamId.RACING_BULLS -> {
-                // RB Royal Blue circle with stylized white 'RB' monogram
-                drawCircle(color = Color(0xFF1E3D9E), radius = r * 0.90f, center = Offset(cx, cy))
-                drawCircle(color = Color(0xFF6692FF), radius = r * 0.90f, center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
-
-                // Stylized white 'R' and 'B' strokes
-                drawLine(Color.White, Offset(cx - 0.45f * r, cy - 0.45f * r), Offset(cx - 0.45f * r, cy + 0.45f * r), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx - 0.45f * r, cy - 0.45f * r), Offset(cx - 0.10f * r, cy - 0.45f * r), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx - 0.10f * r, cy - 0.45f * r), Offset(cx - 0.10f * r, cy), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx - 0.45f * r, cy), Offset(cx - 0.10f * r, cy), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx - 0.25f * r, cy), Offset(cx - 0.05f * r, cy + 0.45f * r), 2.dp.toPx(), StrokeCap.Round)
-
-                drawLine(Color.White, Offset(cx + 0.10f * r, cy - 0.45f * r), Offset(cx + 0.10f * r, cy + 0.45f * r), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx + 0.10f * r, cy - 0.45f * r), Offset(cx + 0.40f * r, cy - 0.25f * r), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx + 0.40f * r, cy - 0.25f * r), Offset(cx + 0.10f * r, cy), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx + 0.10f * r, cy), Offset(cx + 0.45f * r, cy + 0.22f * r), 2.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, Offset(cx + 0.45f * r, cy + 0.22f * r), Offset(cx + 0.10f * r, cy + 0.45f * r), 2.dp.toPx(), StrokeCap.Round)
-            }
-
-            F1TeamId.ALPINE -> {
-                // Alpine Stylized 'A' with angled crossbar and pink accent
-                drawCircle(color = Color(0xFF0F1E36), radius = r * 0.90f, center = Offset(cx, cy))
-                val aPath = Path().apply {
-                    moveTo(cx, cy - 0.65f * r)
-                    lineTo(cx + 0.45f * r, cy + 0.55f * r)
-                    lineTo(cx + 0.25f * r, cy + 0.55f * r)
-                    lineTo(cx + 0.12f * r, cy + 0.18f * r)
-                    lineTo(cx - 0.12f * r, cy + 0.18f * r)
-                    lineTo(cx - 0.25f * r, cy + 0.55f * r)
-                    lineTo(cx - 0.45f * r, cy + 0.55f * r)
-                    close()
-                }
-                drawPath(aPath, color = Color.White)
-                // Bright pink crossbar arrow extension
-                drawLine(Color(0xFFFF87BC), Offset(cx - 0.25f * r, cy + 0.18f * r), Offset(cx + 0.50f * r, cy + 0.18f * r), 2.dp.toPx(), StrokeCap.Round)
             }
 
             F1TeamId.AUDI_SAUBER -> {
@@ -2669,69 +2600,14 @@ fun TeamLogoBadge(
                 }
             }
 
-            F1TeamId.HAAS -> {
-                // Haas White Circle with Red horizontal stripe and bold 'H'
-                drawCircle(color = Color.White, radius = r * 0.88f, center = Offset(cx, cy))
-                if (!isDark) {
-                    drawCircle(color = Color(0xFFC8C8D2), radius = r * 0.88f, center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
-                }
-                drawRect(
-                    color = Color(0xFFE1251B),
-                    topLeft = Offset(cx - 0.88f * r, cy - 0.20f * r),
-                    size = Size(1.76f * r, 0.40f * r)
-                )
-                // Bold dark grey 'H'
-                haasPaint.textSize = r * 1.15f
-                drawContext.canvas.nativeCanvas.drawText("H", cx, cy + r * 0.38f, haasPaint)
-            }
-
-            F1TeamId.WILLIAMS -> {
-                // Williams Geometric 'W'
-                drawCircle(color = Color(0xFF041E42), radius = r * 0.90f, center = Offset(cx, cy))
-                val wPath = Path().apply {
-                    moveTo(cx - 0.55f * r, cy - 0.45f * r)
-                    lineTo(cx - 0.32f * r, cy + 0.45f * r)
-                    lineTo(cx - 0.05f * r, cy - 0.15f * r)
-                    lineTo(cx + 0.05f * r, cy - 0.15f * r)
-                    lineTo(cx + 0.32f * r, cy + 0.45f * r)
-                    lineTo(cx + 0.55f * r, cy - 0.45f * r)
-                }
-                drawPath(wPath, color = Color(0xFF64C4FF), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-
-            F1TeamId.ASTON_MARTIN -> {
-                // Aston Martin Outstretched Wings
-                drawCircle(color = Color(0xFF00594F), radius = r * 0.90f, center = Offset(cx, cy))
-                val wingsPath = Path().apply {
-                    moveTo(cx - 0.80f * r, cy - 0.15f * r)
-                    cubicTo(cx - 0.40f * r, cy - 0.40f * r, cx + 0.40f * r, cy - 0.40f * r, cx + 0.80f * r, cy - 0.15f * r)
-                    lineTo(cx + 0.65f * r, cy + 0.15f * r)
-                    lineTo(cx, cy + 0.30f * r)
-                    lineTo(cx - 0.65f * r, cy + 0.15f * r)
-                    close()
-                }
-                drawPath(wingsPath, color = Color.White.copy(alpha = 0.9f))
-                drawCircle(color = Color(0xFF229971), radius = r * 0.28f, center = Offset(cx, cy))
-            }
-
-            F1TeamId.CADILLAC -> {
-                // Cadillac Gold Geometric Crest
-                val crestOutline = if (isDark) Color.White else Color(0xFF4A4A56)
-                val crestPath = Path().apply {
-                    moveTo(cx - 0.65f * r, cy - 0.60f * r)
-                    lineTo(cx + 0.65f * r, cy - 0.60f * r)
-                    lineTo(cx + 0.65f * r, cy + 0.10f * r)
-                    lineTo(cx, cy + 0.80f * r)
-                    lineTo(cx - 0.65f * r, cy + 0.10f * r)
-                    close()
-                }
-                drawPath(crestPath, color = Color(0xFFD4AF37))
-                drawPath(crestPath, color = crestOutline, style = Stroke(width = 1.dp.toPx()))
-
-                // Geometric quartering lines
-                drawLine(Color(0xFF1E1E24), Offset(cx, cy - 0.60f * r), Offset(cx, cy + 0.80f * r), 1.2.dp.toPx())
-                drawLine(Color(0xFF1E1E24), Offset(cx - 0.65f * r, cy), Offset(cx + 0.65f * r, cy), 1.2.dp.toPx())
-            }
+            F1TeamId.RED_BULL,
+            F1TeamId.FERRARI,
+            F1TeamId.RACING_BULLS,
+            F1TeamId.ALPINE,
+            F1TeamId.ASTON_MARTIN,
+            F1TeamId.CADILLAC,
+            F1TeamId.WILLIAMS,
+            F1TeamId.HAAS -> Unit // Rendered above via ic_team_* VectorDrawables
 
             F1TeamId.OTHER -> {
                 // Neutral metallic shield / F1-style crest for historical or unlisted constructors

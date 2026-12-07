@@ -222,6 +222,9 @@ class MainActivity : ComponentActivity() {
                                         driverStandings = currentSeasonDrivers,
                                         constructorStandings = currentSeasonConstructors,
                                         lastCompletedRace = state.lastCompletedRace,
+                                        isRefreshing = state.isRefreshing,
+                                        lastUpdatedEpochMs = state.lastUpdatedEpochMs,
+                                        onRefresh = { viewModel.refreshAll(forceRefresh = true) },
                                         showBottomBar = false,
                                         onNavigateToLiveTiming = { viewModel.navigateTo(AppScreen.LIVE_TIMING) },
                                         onNavigateToStandings = { viewModel.navigateTo(AppScreen.STANDINGS) },
@@ -243,6 +246,9 @@ class MainActivity : ComponentActivity() {
                                         navigationToken = state.navigationToken,
                                         isLoading = state.isStandingsLoading,
                                         errorMessage = state.standingsError,
+                                        isRefreshing = state.isRefreshing,
+                                        lastUpdatedEpochMs = state.lastUpdatedEpochMs,
+                                        onRefresh = { viewModel.refreshAll(forceRefresh = true) },
                                         showBottomBar = false,
                                         onYearSelected = { viewModel.setYear(it) },
                                         onBackClick = { viewModel.navigateBack() },
@@ -258,6 +264,9 @@ class MainActivity : ComponentActivity() {
                                         initialTab = state.raceWeekendInitialTab,
                                         navigationToken = state.navigationToken,
                                         reminderSessionKeys = state.reminderSessionKeys,
+                                        isRefreshing = state.isRefreshing,
+                                        lastUpdatedEpochMs = state.lastUpdatedEpochMs,
+                                        onRefresh = { viewModel.refreshAll(forceRefresh = true) },
                                         showBottomBar = false,
                                         onToggleSessionReminder = { sessionKey, enabled ->
                                             if (enabled &&
@@ -330,6 +339,7 @@ class MainActivity : ComponentActivity() {
                                         driver1 = state.compareDriver1,
                                         driver2 = state.compareDriver2,
                                         availableDrivers = state.careerComparisons,
+                                        seasonStandings = currentSeasonDrivers,
                                         onSelectDriver1 = { viewModel.setCompareDriver1(it) },
                                         onSelectDriver2 = { viewModel.setCompareDriver2(it) },
                                         onSwapDrivers = { viewModel.swapCompareDrivers() },
@@ -341,6 +351,9 @@ class MainActivity : ComponentActivity() {
                                     val liveSession by viewModel.liveSessionFlow.collectAsStateWithLifecycle()
                                     LiveTimingScreen(
                                         sessionState = liveSession,
+                                        isRefreshing = state.isRefreshing,
+                                        lastUpdatedEpochMs = state.lastUpdatedEpochMs,
+                                        onRefresh = { viewModel.refreshAll(forceRefresh = true) },
                                         onClose = { viewModel.navigateBack() }
                                     )
                                 }

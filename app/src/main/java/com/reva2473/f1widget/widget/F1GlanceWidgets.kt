@@ -32,11 +32,15 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -170,8 +174,16 @@ private fun buildWidgetPalette(context: Context, prefs: UserPreferencesState): W
         else -> true
     }
 
-    val background = if (isDark) Color(0xFF16161A) else Color(0xFFF2F2F7)
-    val surfaceElevated = if (isDark) Color(0xFF202026) else Color(0xFFFFFFFF)
+    val background = if (prefs.widgetGlassBackground) {
+        if (isDark) Color(0xB80E0E13) else Color(0xC8FFFFFF)
+    } else {
+        if (isDark) Color(0xFF16161A) else Color(0xFFF2F2F7)
+    }
+    val surfaceElevated = if (prefs.widgetGlassBackground) {
+        if (isDark) Color(0x991C1C24) else Color(0xB0F0F2F7)
+    } else {
+        if (isDark) Color(0xFF202026) else Color(0xFFFFFFFF)
+    }
     val badgeSurface = if (isDark) Color(0xFF2B2B34) else Color(0xFFE2E2EC)
     val avatarBg = badgeSurface
     val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF141418)
@@ -491,6 +503,53 @@ private fun TeamCarThumbnail(
                 )
             )
         }
+    }
+}
+
+class RefreshWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        val manager = GlanceAppWidgetManager(context)
+        when {
+            glanceId in manager.getGlanceIds(LiveTimingBannerWidget::class.java) -> {
+                LiveTimingBannerWidget().update(context, glanceId)
+            }
+            glanceId in manager.getGlanceIds(DriverStandingsWidget::class.java) -> {
+                DriverStandingsWidget().update(context, glanceId)
+            }
+            glanceId in manager.getGlanceIds(ConstructorStandingsWidget::class.java) -> {
+                ConstructorStandingsWidget().update(context, glanceId)
+            }
+            else -> {
+                LiveTimingBannerWidget().updateAll(context)
+                DriverStandingsWidget().updateAll(context)
+                ConstructorStandingsWidget().updateAll(context)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetRefreshPill(palette: WidgetPalette) {
+    Box(
+        modifier = GlanceModifier
+            .background(ColorProvider(palette.badgeSurface))
+            .cornerRadius(6.dp)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clickable(actionRunCallback<RefreshWidgetAction>()),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "↻",
+            style = TextStyle(
+                color = ColorProvider(palette.textPrimary),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        )
     }
 }
 
@@ -920,6 +979,8 @@ class DriverStandingsWidget : GlanceAppWidget() {
                                     fontWeight = FontWeight.Bold
                                 )
                             )
+                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            WidgetRefreshPill(palette = palette)
                         }
 
                         Spacer(modifier = GlanceModifier.height(4.dp))
@@ -1092,6 +1153,8 @@ class ConstructorStandingsWidget : GlanceAppWidget() {
                                     fontWeight = FontWeight.Bold
                                 )
                             )
+                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            WidgetRefreshPill(palette = palette)
                         }
 
                         Spacer(modifier = GlanceModifier.height(4.dp))
@@ -1846,7 +1909,11 @@ class LiveTimingBannerWidget : GlanceAppWidget() {
                                         fontSize = 9.sp
                                     )
                                 )
+                            } else {
+                                Spacer(modifier = GlanceModifier.defaultWeight())
                             }
+                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            WidgetRefreshPill(palette = palette)
                         }
 
                         Spacer(modifier = GlanceModifier.height(4.dp))

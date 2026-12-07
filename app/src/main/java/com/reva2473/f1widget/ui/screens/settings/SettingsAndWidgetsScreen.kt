@@ -45,8 +45,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -451,6 +453,7 @@ fun SettingsAndWidgetsScreen(
                     val activeTeam = userPreferences.favoriteTeam
                     val activeTeamColor = Color(activeTeam.colorHex)
                     val activeTeamAdaptive = P1TTheme.adaptiveTeamText(activeTeamColor)
+                    val haptic = LocalHapticFeedback.current
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -510,6 +513,7 @@ fun SettingsAndWidgetsScreen(
                                             .width(64.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onUpdatePreferences(userPreferences.copy(favoriteTeam = team))
                                             }
                                             .padding(vertical = 4.dp, horizontal = 2.dp)
@@ -733,6 +737,21 @@ fun SettingsAndWidgetsScreen(
                                     }
                                 }
                             }
+
+                            HorizontalDivider(
+                                color = P1TTheme.borderStandingCard,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+
+                            // Glass / Translucent Widget Background switch
+                            SettingsToggleRow(
+                                title = "Glass Widget Background",
+                                subtitle = "Use a translucent backdrop on Home Screen widgets",
+                                checked = userPreferences.widgetGlassBackground,
+                                onCheckedChange = {
+                                    onUpdatePreferences(userPreferences.copy(widgetGlassBackground = it))
+                                }
+                            )
 
                             HorizontalDivider(
                                 color = P1TTheme.borderStandingCard,
@@ -1071,6 +1090,7 @@ private fun SettingsToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1097,7 +1117,10 @@ private fun SettingsToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { enabled ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(enabled)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = P1TTheme.onColor(LocalF1Accent.current.primaryAccent),
                 checkedTrackColor = LocalF1Accent.current.primaryAccent,

@@ -380,5 +380,6 @@ data class UserPreferencesState(
     val pitRadioAlertsEnabled: Boolean = true,
     val sessionRemindersEnabled: Boolean = true,
     val lapRecordAlertsEnabled: Boolean = true,
-    val offlineCacheEnabled: Boolean = true
+    val offlineCacheEnabled: Boolean = true,
+    val widgetGlassBackground: Boolean = false
 )

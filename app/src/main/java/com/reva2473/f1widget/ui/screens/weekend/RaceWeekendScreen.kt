@@ -44,12 +44,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +72,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +86,7 @@ import com.reva2473.f1widget.domain.model.RaceWeekend
 import com.reva2473.f1widget.domain.model.SessionScheduleItem
 import com.reva2473.f1widget.ui.components.ApexMotion
 import com.reva2473.f1widget.ui.components.CircularHeaderButton
+import com.reva2473.f1widget.ui.components.DataFreshnessPill
 import com.reva2473.f1widget.ui.components.DriverPortraitAvatar
 import com.reva2473.f1widget.ui.components.FloatingPillBottomBar
 import com.reva2473.f1widget.ui.components.MultiSectorCircuitMap
@@ -117,6 +122,7 @@ fun YasMarinaSectorMapCanvas(modifier: Modifier = Modifier) {
 
 private val LocalWeekendCircuitSpecs = compositionLocalOf<RaceWeekend?> { null }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RaceWeekendScreen(
     modifier: Modifier = Modifier,
@@ -131,7 +137,10 @@ fun RaceWeekendScreen(
     onBackClick: () -> Unit = {},
     onTabSelected: (String) -> Unit = {},
     navigationToken: Int = 0,
-    selectedYear: Int = weekend?.season ?: schedule.firstOrNull()?.season ?: 2026
+    selectedYear: Int = weekend?.season ?: schedule.firstOrNull()?.season ?: 2026,
+    isRefreshing: Boolean = false,
+    lastUpdatedEpochMs: Long = 0L,
+    onRefresh: () -> Unit = {}
 ) {
     var selectedFilter by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var lastAppliedInitialTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -328,13 +337,34 @@ fun RaceWeekendScreen(
                 }
             )
 
-            // SCROLLABLE CONTENT
-            LazyColumn(
+            // SCROLLABLE CONTENT WITH PULL-TO-REFRESH
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                // CIRCUIT HERO CARD
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (lastUpdatedEpochMs > 0L || isRefreshing) {
+                        item(key = "freshness_pill") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DataFreshnessPill(
+                                    lastUpdatedEpochMs = lastUpdatedEpochMs,
+                                    isRefreshing = isRefreshing
+                                )
+                            }
+                        }
+                    }
+
+                    // CIRCUIT HERO CARD
                 item {
                     CompositionLocalProvider(LocalWeekendCircuitSpecs provides effectiveWeekend) {
                         WeekendCircuitHeaderCard(
@@ -469,6 +499,7 @@ fun RaceWeekendScreen(
                             .height(96.dp)
                     )
                 }
+            }
             }
         }
 
@@ -1036,6 +1067,7 @@ private fun WeekendScheduleSection(
     val primaryAccent = LocalF1Accent.current.primaryAccent
     val adaptiveAccent = P1TTheme.adaptiveTeamText(primaryAccent)
     val isDark = P1TTheme.isDark
+    val haptic = LocalHapticFeedback.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1249,6 +1281,7 @@ private fun WeekendScheduleSection(
                                 if (!isCompleted) {
                                     IconButton(
                                         onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onToggleSessionReminder(sessionKey, !isReminderSet)
                                         },
                                         modifier = Modifier.size(48.dp)
@@ -1299,6 +1332,7 @@ private fun RaceResultExpandedCard(
     round: Int = 0
 ) {
     var isExpanded by rememberSaveable(season, round, result.driverCode) { mutableStateOf(result.position == 1) }
+    val haptic = LocalHapticFeedback.current
     val teamColor = Color(result.team.colorHex)
     val adaptiveTeamColor = P1TTheme.adaptiveTeamText(teamColor)
     val chevronRotation by animateFloatAsState(
@@ -1314,7 +1348,10 @@ private fun RaceResultExpandedCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-            .clickable { isExpanded = !isExpanded }
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                isExpanded = !isExpanded
+            }
     ) {
         Column(
             modifier = Modifier
