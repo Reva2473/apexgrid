@@ -32,6 +32,7 @@ import com.reva2473.f1widget.data.remote.OpenF1WeatherDto
 import com.reva2473.f1widget.data.remote.PitStopDto
 import com.reva2473.f1widget.data.remote.QualifyingResultDto
 import com.reva2473.f1widget.data.remote.RaceDto
+import com.reva2473.f1widget.data.remote.ResultDto
 import com.reva2473.f1widget.data.remote.SessionDto
 import com.reva2473.f1widget.data.seed.SeedDataProvider
 import com.reva2473.f1widget.domain.model.ConstructorDriverPoints
@@ -495,6 +496,25 @@ class F1Repository(
         )
     }
 
+    private suspend fun fetchAllSeasonResults(season: Int): List<Pair<Int, ResultDto>> {
+        val api = jolpicaApi ?: return emptyList()
+        return fetchAllPaginated(
+            fetchPage = { limit, offset ->
+                api.getSeasonResults(season.toString(), limit = limit, offset = offset)
+            },
+            extractItems = { response ->
+                response.mrData.raceTable?.races.orEmpty().flatMap { raceDto ->
+                    val round = raceDto.round.toIntOrNull()
+                    if (round != null) {
+                        raceDto.results.map { resultDto -> round to resultDto }
+                    } else {
+                        emptyList()
+                    }
+                }
+            }
+        )
+    }
+
     private suspend fun fetchAllDriverStandings(season: Int): Pair<Int?, List<DriverStandingDto>> {
         val api = jolpicaApi ?: return null to emptyList()
         var seasonRound: Int? = null
@@ -586,6 +606,119 @@ class F1Repository(
 
         // Use SeedDataProvider fallback
         SeedDataProvider.getSeasonSchedule(season).map { updateWeekendCountdowns(it) }
+    }
+
+    /**
+     * Get per-round race results for an entire season with offline cache and seed fallback.
+     */
+    suspend fun getSeasonResultsByRound(
+        season: Int,
+        forceRefresh: Boolean = false
+    ): Map<Int, List<RaceDriverResult>> = withContext(Dispatchers.IO) {
+        val cacheEnabled = isOfflineCacheEnabled()
+        val cacheKey = "${season}_all_results"
+        var cachedResultsByRound: Map<Int, List<RaceDriverResult>>? = null
+
+        if (cacheEnabled) {
+            try {
+                val cached = database.f1Dao().getRaceResult(cacheKey)
+                if (cached != null) {
+                    val parsed = json.decodeFromString<Map<Int, List<RaceDriverResult>>>(cached.payloadJson)
+                    if (parsed.isNotEmpty()) {
+                        if (!forceRefresh && !isExpired(cached.lastUpdatedMillis)) {
+                            return@withContext parsed
+                        }
+                        cachedResultsByRound = parsed
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {}
+        }
+
+        if (jolpicaApi != null) {
+            try {
+                val allRoundResults = fetchAllSeasonResults(season)
+                val mappedByRound = allRoundResults
+                    .groupBy({ it.first }, { it.second })
+                    .toSortedMap()
+                    .mapValues { (_, dtos) ->
+                        val seenKeys = mutableSetOf<String>()
+                        dtos.sortedBy { it.position.toIntOrNull() ?: Int.MAX_VALUE }
+                            .mapNotNull { dto ->
+                                val driverCode = dto.driver.code?.ifBlank { null }
+                                    ?: dto.driver.familyName.take(3).uppercase(Locale.ROOT)
+                                val pos = dto.position.toIntOrNull()
+                                val dedupKey = "${driverCode.uppercase(Locale.ROOT)}_${pos ?: dto.driver.driverId.lowercase(Locale.ROOT)}"
+                                if (!seenKeys.add(dedupKey)) return@mapNotNull null
+                                dto to driverCode
+                            }
+                            .mapIndexed { idx, (dto, driverCode) ->
+                                RaceDriverResult(
+                                    position = dto.position.toIntOrNull() ?: (idx + 1),
+                                    driverCode = driverCode,
+                                    driverFullName = "${dto.driver.givenName} ${dto.driver.familyName}".trim(),
+                                    team = F1TeamId.fromName(dto.constructor.name),
+                                    finishTimeOrGap = dto.time?.time?.ifBlank { null } ?: dto.status.ifBlank { "Finished" },
+                                    points = dto.points.toDoubleOrNull() ?: 0.0,
+                                    fastestLapPosition = dto.fastestLap?.rank?.trim()?.takeIf { it.isNotEmpty() }?.let { "P$it" } ?: "",
+                                    fastestLapTime = dto.fastestLap?.time?.time ?: "",
+                                    totalLaps = dto.laps.toIntOrNull() ?: 0
+                                )
+                            }
+                            .sortedBy { it.position }
+                    }
+                    .filterValues { it.isNotEmpty() }
+
+                if (mappedByRound.isNotEmpty()) {
+                    if (cacheEnabled) {
+                        try {
+                            database.f1Dao().insertRaceResult(
+                                CachedRaceResultEntity(
+                                    cacheKey = cacheKey,
+                                    season = season,
+                                    round = 0,
+                                    payloadJson = json.encodeToString(mappedByRound)
+                                )
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {}
+                    }
+                    return@withContext mappedByRound
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // fall through to expired cache or seed fallback
+            }
+        }
+
+        if (cacheEnabled && !cachedResultsByRound.isNullOrEmpty()) {
+            return@withContext cachedResultsByRound
+        }
+
+        val fallback = linkedMapOf<Int, List<RaceDriverResult>>()
+        for (weekend in SeedDataProvider.getSeasonSchedule(season)) {
+            if (weekend.results.isNotEmpty()) {
+                fallback[weekend.round] = weekend.results
+            }
+        }
+        when (season) {
+            2024 -> {
+                val saoPaulo = SeedDataProvider.getSaoPaulo2024Results()
+                if (saoPaulo.results.isNotEmpty()) {
+                    fallback[saoPaulo.round] = saoPaulo.results
+                }
+            }
+            2023 -> {
+                val abuDhabi = SeedDataProvider.getAbuDhabi2023Results()
+                if (abuDhabi.results.isNotEmpty()) {
+                    fallback[abuDhabi.round] = abuDhabi.results
+                }
+            }
+        }
+        fallback
     }
 
     /**

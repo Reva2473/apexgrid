@@ -90,6 +90,8 @@ import com.reva2473.f1widget.data.seed.SeedDataProvider
 import com.reva2473.f1widget.domain.model.ConstructorStanding
 import com.reva2473.f1widget.domain.model.DriverStanding
 import com.reva2473.f1widget.domain.model.F1TeamId
+import com.reva2473.f1widget.domain.model.RaceDriverResult
+import com.reva2473.f1widget.domain.model.RaceWeekend
 import com.reva2473.f1widget.ui.components.ApexMotion
 import com.reva2473.f1widget.ui.components.CircularHeaderButton
 import com.reva2473.f1widget.ui.components.DataFreshnessPill
@@ -196,12 +198,15 @@ fun StandingsScreen(
     navigationToken: Int = 0,
     isRefreshing: Boolean = false,
     lastUpdatedEpochMs: Long = 0L,
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    schedule: List<RaceWeekend> = emptyList(),
+    resultsByRound: Map<Int, List<RaceDriverResult>> = emptyMap()
 ) {
     val haptic = LocalHapticFeedback.current
     var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var lastAppliedInitialTab by rememberSaveable { mutableStateOf(initialTab) }
     var lastAppliedNavigationToken by rememberSaveable { mutableStateOf(navigationToken) }
+    var showProgressionChart by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialTab, navigationToken) {
         if (initialTab != lastAppliedInitialTab || navigationToken != lastAppliedNavigationToken) {
             selectedTab = initialTab
@@ -218,6 +223,21 @@ fun StandingsScreen(
     // Distinguish null (preview default for 2026) vs emptyList() (no data for selectedYear)
     val activeDrivers = driverStandings ?: if (selectedYear == 2026) sampleDrivers else emptyList()
     val activeConstructors = constructorStandings ?: if (selectedYear == 2026) sampleConstructors else emptyList()
+    val progressionData = remember(
+        selectedYear,
+        schedule,
+        resultsByRound,
+        activeDrivers,
+        activeConstructors
+    ) {
+        buildPointsProgressionData(
+            season = selectedYear,
+            schedule = schedule,
+            resultsByRound = resultsByRound,
+            driverStandings = activeDrivers,
+            constructorStandings = activeConstructors
+        )
+    }
     val listBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
     val isDark = P1TTheme.isDark
 
@@ -268,6 +288,77 @@ fun StandingsScreen(
                         .fillMaxWidth()
                         .widthIn(max = 420.dp)
                 )
+            }
+
+            // Sleek toggleable pill for Championship Battle / Points Progression Chart
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (showProgressionChart) 180f else 0f,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "ProgressionChartChevronRotation"
+                )
+                val accentColor = P1TTheme.adaptiveTeamText(LocalF1Accent.current.primaryAccent)
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showProgressionChart = !showProgressionChart
+                        },
+                    shape = RoundedCornerShape(50),
+                    color = if (showProgressionChart) {
+                        accentColor.copy(alpha = 0.14f)
+                    } else {
+                        P1TTheme.pillBg
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (showProgressionChart) {
+                            accentColor.copy(alpha = 0.55f)
+                        } else {
+                            P1TTheme.pillBorder
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Leaderboard,
+                            contentDescription = null,
+                            tint = if (showProgressionChart) accentColor else P1TTheme.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Championship Battle Chart",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            ),
+                            color = if (showProgressionChart) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                P1TTheme.textMuted
+                            }
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (showProgressionChart) "Hide chart" else "Show chart",
+                            tint = if (showProgressionChart) accentColor else P1TTheme.textMuted,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
+                        )
+                    }
+                }
             }
 
             if (lastUpdatedEpochMs > 0L || isRefreshing) {
@@ -336,6 +427,18 @@ fun StandingsScreen(
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
+                                    item(key = "progression_chart") {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = showProgressionChart,
+                                            enter = STANDINGS_CARD_EXPAND_ENTER,
+                                            exit = STANDINGS_CARD_EXPAND_EXIT
+                                        ) {
+                                            ChampionshipProgressionCard(
+                                                data = progressionData,
+                                                isConstructorsTab = false
+                                            )
+                                        }
+                                    }
                                     items(activeDrivers, key = { "${selectedYear}_${it.driverId}_${it.position}" }) { driver ->
                                         DriverStandingCard(driver = driver, selectedYear = selectedYear)
                                     }
@@ -363,6 +466,18 @@ fun StandingsScreen(
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
+                                    item(key = "progression_chart") {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = showProgressionChart,
+                                            enter = STANDINGS_CARD_EXPAND_ENTER,
+                                            exit = STANDINGS_CARD_EXPAND_EXIT
+                                        ) {
+                                            ChampionshipProgressionCard(
+                                                data = progressionData,
+                                                isConstructorsTab = true
+                                            )
+                                        }
+                                    }
                                     items(activeConstructors, key = { "${selectedYear}_${it.stableKey}" }) { constructor ->
                                         ConstructorStandingCard(constructor = constructor, selectedYear = selectedYear)
                                     }

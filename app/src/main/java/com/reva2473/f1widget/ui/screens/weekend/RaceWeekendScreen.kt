@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
@@ -134,6 +135,7 @@ fun RaceWeekendScreen(
     showBottomBar: Boolean = true,
     onToggleSessionReminder: (sessionKey: String, enabled: Boolean) -> Unit = { _, _ -> },
     onSelectGrandPrix: (String) -> Unit = {},
+    onOpenCalendar: (() -> Unit)? = null,
     onBackClick: () -> Unit = {},
     onTabSelected: (String) -> Unit = {},
     navigationToken: Int = 0,
@@ -328,6 +330,7 @@ fun RaceWeekendScreen(
                     onSelectGrandPrix(chosenGp)
                 },
                 onBackClick = onBackClick,
+                onOpenCalendar = onOpenCalendar,
                 onToggleView = {
                     selectedFilter = if (selectedFilter == WeekendFilterTab.CIRCUIT_INFO) {
                         WeekendFilterTab.WEEKEND_SCHEDULE
@@ -533,8 +536,10 @@ private fun WeekendTopBar(
     onExpandedChange: (Boolean) -> Unit,
     onSelectOption: (Int) -> Unit,
     onBackClick: () -> Unit,
+    onOpenCalendar: (() -> Unit)? = null,
     onToggleView: (() -> Unit)? = null
 ) {
+    val haptic = LocalHapticFeedback.current
     val primaryAccent = LocalF1Accent.current.primaryAccent
     val adaptiveAccent = P1TTheme.adaptiveTeamText(primaryAccent)
     var moreMenuExpanded by remember { mutableStateOf(false) }
@@ -628,41 +633,72 @@ private fun WeekendTopBar(
             }
         }
 
-        Box {
-            CircularHeaderButton(onClick = { moreMenuExpanded = true }) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(20.dp)
-                )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onOpenCalendar != null) {
+                CircularHeaderButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenCalendar()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = "Full Season Calendar",
+                        tint = adaptiveAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
-            DropdownMenu(
-                expanded = moreMenuExpanded,
-                onDismissRequest = { moreMenuExpanded = false },
-                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Next Grand Prix ↻", color = MaterialTheme.colorScheme.onSurface) },
-                    enabled = options.isNotEmpty(),
-                    onClick = {
-                        moreMenuExpanded = false
-                        if (options.isNotEmpty()) {
-                            val currentIdx = options.indexOf(currentGpName)
-                            val nextIdx = (if (currentIdx >= 0) currentIdx + 1 else 0) % options.size
-                            onSelectOption(nextIdx)
-                        }
+            Box {
+                CircularHeaderButton(onClick = { moreMenuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Options",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = moreMenuExpanded,
+                    onDismissRequest = { moreMenuExpanded = false },
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    if (onOpenCalendar != null) {
+                        DropdownMenuItem(
+                            text = { Text("Full 24-Round Calendar", color = adaptiveAccent, fontWeight = FontWeight.SemiBold) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenCalendar()
+                            }
+                        )
                     }
-                )
-                if (onToggleView != null) {
                     DropdownMenuItem(
-                        text = { Text("Toggle Circuit / Schedule", color = MaterialTheme.colorScheme.onSurface) },
+                        text = { Text("Next Grand Prix ↻", color = MaterialTheme.colorScheme.onSurface) },
+                        enabled = options.isNotEmpty(),
                         onClick = {
                             moreMenuExpanded = false
-                            onToggleView()
+                            if (options.isNotEmpty()) {
+                                val currentIdx = options.indexOf(currentGpName)
+                                val nextIdx = (if (currentIdx >= 0) currentIdx + 1 else 0) % options.size
+                                onSelectOption(nextIdx)
+                            }
                         }
                     )
+                    if (onToggleView != null) {
+                        DropdownMenuItem(
+                            text = { Text("Toggle Circuit / Schedule", color = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onToggleView()
+                            }
+                        )
+                    }
                 }
             }
         }

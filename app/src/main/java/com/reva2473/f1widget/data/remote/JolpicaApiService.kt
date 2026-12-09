@@ -45,6 +45,13 @@ interface JolpicaApiService {
         @Query("offset") offset: Int = 0
     ): JolpicaResponse<StandingsTableWrapper>
 
+    @GET("{season}/results.json")
+    suspend fun getSeasonResults(
+        @Path("season") season: String,
+        @Query("limit") limit: Int = 100,
+        @Query("offset") offset: Int = 0
+    ): JolpicaResponse<RaceTableWrapper> = JolpicaResponse()
+
     @GET("{season}/{round}/results.json")
     suspend fun getRaceResults(
         @Path("season") season: String,

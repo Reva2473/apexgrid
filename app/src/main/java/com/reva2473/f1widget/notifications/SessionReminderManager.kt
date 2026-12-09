@@ -59,8 +59,17 @@ object SessionReminderScheduler {
     const val EXTRA_BODY = "extra_reminder_body"
 
     internal const val ACTION_SESSION_REMINDER = "com.reva2473.f1widget.action.SESSION_REMINDER"
-    private const val REMINDER_LEAD_TIME_MILLIS = 15L * 60_000L
+    val SUPPORTED_REMINDER_LEAD_TIMES = listOf(5, 15, 30, 60)
+    private const val DEFAULT_REMINDER_LEAD_TIME_MINUTES = 15
     private const val REMINDER_RESYNC_WORK_NAME = "apexgrid_session_reminder_resync"
+
+    fun sanitizeLeadTimeMinutes(minutes: Int): Int =
+        if (minutes in SUPPORTED_REMINDER_LEAD_TIMES) minutes else DEFAULT_REMINDER_LEAD_TIME_MINUTES
+
+    fun formatReminderLeadTime(minutes: Int): String {
+        val sanitized = sanitizeLeadTimeMinutes(minutes)
+        return if (sanitized == 60) "1 hour" else "$sanitized minutes"
+    }
 
     /**
      * Ensures the high-importance notification channel for F1 session reminders exists.
@@ -100,24 +109,26 @@ object SessionReminderScheduler {
     }
 
     /**
-     * Schedules an idle-allowed AlarmManager wakeup 15 minutes prior to [session] start.
+     * Schedules an idle-allowed AlarmManager wakeup [leadTimeMinutes] prior to [session] start.
      */
     fun scheduleSessionReminder(
         context: Context,
         weekend: RaceWeekend,
-        session: SessionScheduleItem
+        session: SessionScheduleItem,
+        leadTimeMinutes: Int = DEFAULT_REMINDER_LEAD_TIME_MINUTES
     ) {
-        scheduleSessionReminderWithResult(context, weekend, session)
+        scheduleSessionReminderWithResult(context, weekend, session, leadTimeMinutes)
     }
 
     /**
-     * Schedules an idle-allowed AlarmManager wakeup 15 minutes prior to [session] start
+     * Schedules an idle-allowed AlarmManager wakeup [leadTimeMinutes] prior to [session] start
      * and returns a [ReminderScheduleResult] describing the outcome.
      */
     fun scheduleSessionReminderWithResult(
         context: Context,
         weekend: RaceWeekend,
-        session: SessionScheduleItem
+        session: SessionScheduleItem,
+        leadTimeMinutes: Int = DEFAULT_REMINDER_LEAD_TIME_MINUTES
     ): ReminderScheduleResult {
         val appContext = context.applicationContext
         ensureNotificationChannel(appContext)
@@ -128,7 +139,8 @@ object SessionReminderScheduler {
 
         val sessionStartMillis = session.utcEpochMillis
             ?: return ReminderScheduleResult.MISSING_TIMESTAMP
-        val triggerAtMillis = sessionStartMillis - REMINDER_LEAD_TIME_MILLIS
+        val sanitizedLeadTime = sanitizeLeadTimeMinutes(leadTimeMinutes)
+        val triggerAtMillis = sessionStartMillis - sanitizedLeadTime * 60_000L
         if (triggerAtMillis <= System.currentTimeMillis()) {
             return ReminderScheduleResult.SESSION_IN_PAST
         }
@@ -136,7 +148,7 @@ object SessionReminderScheduler {
         val sessionKey = buildSessionReminderKey(weekend.season, weekend.round, session)
         val sessionLabel = session.fullName.ifBlank { session.shortName }
         val title = "${weekend.countryFlagEmoji} ${weekend.grandPrixName}".trim()
-        val body = "15 minutes before $sessionLabel"
+        val body = "${formatReminderLeadTime(sanitizedLeadTime)} before $sessionLabel"
 
         val intent = Intent(appContext, SessionReminderReceiver::class.java).apply {
             action = ACTION_SESSION_REMINDER
@@ -207,20 +219,26 @@ object SessionReminderScheduler {
             ).distinct()
 
         val knownKeys = mutableSetOf<String>()
+        val leadTimeMinutes = sanitizeLeadTimeMinutes(preferences.reminderLeadTimeMinutes)
+        val leadTimeMillis = leadTimeMinutes * 60_000L
         for (season in seasonsToSync) {
             val schedule = repository.getSeasonSchedule(season)
             if (season == currentSeason) {
-                LiveRaceNotificationController.scheduleUpcomingRaceStartAlarms(appContext, schedule)
+                LiveRaceNotificationController.scheduleUpcomingRaceStartAlarms(
+                    context = appContext,
+                    schedule = schedule,
+                    preferences = preferences
+                )
             }
             for (weekend in schedule) {
                 for (session in weekend.sessions) {
                     val sessionKey = buildSessionReminderKey(weekend.season, weekend.round, session)
                     knownKeys += sessionKey
 
-                    val triggerAtMillis = session.utcEpochMillis?.let { it - REMINDER_LEAD_TIME_MILLIS }
+                    val triggerAtMillis = session.utcEpochMillis?.let { it - leadTimeMillis }
                     val isEnabled = preferences.sessionRemindersEnabled || sessionKey in explicitKeys
                     if (isEnabled && triggerAtMillis != null && triggerAtMillis > nowMillis) {
-                        scheduleSessionReminder(appContext, weekend, session)
+                        scheduleSessionReminder(appContext, weekend, session, leadTimeMinutes)
                     } else {
                         cancelSessionReminder(appContext, sessionKey)
                     }

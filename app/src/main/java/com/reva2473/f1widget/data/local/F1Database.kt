@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -336,6 +337,11 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
         val OFFLINE_CACHE = booleanPreferencesKey("offline_cache")
         val WIDGET_GLASS_BACKGROUND = booleanPreferencesKey("widget_glass_background")
         val REMINDER_SESSION_KEYS = stringSetPreferencesKey("reminder_session_keys")
+        val NOTIFY_LIVE_RACE_SPRINT = booleanPreferencesKey("notify_live_race_sprint")
+        val NOTIFY_LIVE_QUALIFYING = booleanPreferencesKey("notify_live_qualifying")
+        val NOTIFY_LIVE_PRACTICE = booleanPreferencesKey("notify_live_practice")
+        val REMINDER_LEAD_TIME_MINUTES = intPreferencesKey("reminder_lead_time_minutes")
+        val TRACK_STATUS_ALERTS = booleanPreferencesKey("track_status_alerts")
     }
 
     private fun Flow<Preferences>.catchIOAsEmpty(): Flow<Preferences> = catch { e ->
@@ -365,7 +371,12 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
                 sessionRemindersEnabled = prefs[Keys.SESSION_REMINDERS] ?: true,
                 lapRecordAlertsEnabled = prefs[Keys.LAP_RECORD_ALERTS] ?: true,
                 offlineCacheEnabled = prefs[Keys.OFFLINE_CACHE] ?: true,
-                widgetGlassBackground = prefs[Keys.WIDGET_GLASS_BACKGROUND] ?: false
+                widgetGlassBackground = prefs[Keys.WIDGET_GLASS_BACKGROUND] ?: false,
+                notifyLiveRaceAndSprint = prefs[Keys.NOTIFY_LIVE_RACE_SPRINT] ?: true,
+                notifyLiveQualifying = prefs[Keys.NOTIFY_LIVE_QUALIFYING] ?: true,
+                notifyLivePractice = prefs[Keys.NOTIFY_LIVE_PRACTICE] ?: false,
+                reminderLeadTimeMinutes = prefs[Keys.REMINDER_LEAD_TIME_MINUTES] ?: 15,
+                trackStatusAlertsEnabled = prefs[Keys.TRACK_STATUS_ALERTS] ?: true
             )
         }
 
@@ -403,6 +414,11 @@ class UserPreferencesStore(private val dataStore: DataStore<Preferences>) {
             preferences[Keys.LAP_RECORD_ALERTS] = prefs.lapRecordAlertsEnabled
             preferences[Keys.OFFLINE_CACHE] = prefs.offlineCacheEnabled
             preferences[Keys.WIDGET_GLASS_BACKGROUND] = prefs.widgetGlassBackground
+            preferences[Keys.NOTIFY_LIVE_RACE_SPRINT] = prefs.notifyLiveRaceAndSprint
+            preferences[Keys.NOTIFY_LIVE_QUALIFYING] = prefs.notifyLiveQualifying
+            preferences[Keys.NOTIFY_LIVE_PRACTICE] = prefs.notifyLivePractice
+            preferences[Keys.REMINDER_LEAD_TIME_MINUTES] = prefs.reminderLeadTimeMinutes
+            preferences[Keys.TRACK_STATUS_ALERTS] = prefs.trackStatusAlertsEnabled
         }
     }
 

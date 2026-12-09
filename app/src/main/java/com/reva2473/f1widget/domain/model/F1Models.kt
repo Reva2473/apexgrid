@@ -381,5 +381,10 @@ data class UserPreferencesState(
     val sessionRemindersEnabled: Boolean = true,
     val lapRecordAlertsEnabled: Boolean = true,
     val offlineCacheEnabled: Boolean = true,
-    val widgetGlassBackground: Boolean = false
+    val widgetGlassBackground: Boolean = false,
+    val notifyLiveRaceAndSprint: Boolean = true,
+    val notifyLiveQualifying: Boolean = true,
+    val notifyLivePractice: Boolean = false,
+    val reminderLeadTimeMinutes: Int = 15,
+    val trackStatusAlertsEnabled: Boolean = true
 )

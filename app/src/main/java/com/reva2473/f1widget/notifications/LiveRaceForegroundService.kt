@@ -29,6 +29,7 @@ import com.reva2473.f1widget.data.repository.F1Repository
 import com.reva2473.f1widget.domain.model.LiveSessionState
 import com.reva2473.f1widget.domain.model.RaceWeekend
 import com.reva2473.f1widget.domain.model.SessionScheduleItem
+import com.reva2473.f1widget.domain.model.UserPreferencesState
 import com.reva2473.f1widget.worker.WidgetRefreshScheduler
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -44,12 +45,35 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+enum class LiveSessionCategory {
+    RACE_SPRINT,
+    QUALIFYING,
+    PRACTICE,
+    OTHER
+}
+
+enum class TrackStatusCategory {
+    GREEN,
+    YELLOW,
+    VSC,
+    SAFETY_CAR,
+    RED_FLAG
+}
+
+data class TrackStatusAlert(
+    val category: TrackStatusCategory,
+    val title: String,
+    val body: String
+)
+
 object LiveRaceNotificationController {
 
     const val CHANNEL_LIVE_RACE_ONGOING = "apexgrid_live_race_ongoing"
     const val CHANNEL_RACE_RESULTS = "apexgrid_live_race_results"
+    const val CHANNEL_TRACK_STATUS_ALERTS = "apexgrid_track_status_alerts"
     const val ONGOING_NOTIFICATION_ID = 24731
     const val FINISHED_NOTIFICATION_ID = 24732
+    const val TRACK_STATUS_ALERT_NOTIFICATION_ID = 24733
 
     const val ACTION_RACE_START_CHECK = "com.reva2473.f1widget.action.RACE_START_CHECK"
     const val ACTION_START_LIVE_RACE = "com.reva2473.f1widget.action.START_LIVE_RACE"
@@ -60,6 +84,8 @@ object LiveRaceNotificationController {
     private const val KEY_LAST_FINISHED_SESSION = "last_finished_session_key"
     private const val KEY_ACTIVE_LIVE_SESSION = "active_live_session_key"
     private const val KEY_DISMISSED_SESSION = "dismissed_session_key"
+    private const val KEY_LAST_TRACK_STATUS_SESSION = "last_track_status_session_key"
+    private const val KEY_LAST_TRACK_STATUS_VALUE = "last_track_status_value"
     private const val LIVE_RACE_CHECK_WORK_NAME = "apexgrid_live_race_check"
     private const val EXTRA_TARGET_SCREEN = "EXTRA_TARGET_SCREEN"
     private const val TARGET_LIVE_TIMING = "LIVE_TIMING"
@@ -87,64 +113,186 @@ object LiveRaceNotificationController {
         CLEAR_AND_ALLOW
     }
 
-    private val TRACKED_SESSION_CODE_REGEX = Regex("""\b(q|q1|q2|q3|sq|sq1|sq2|sq3|spr|sr|qual)\b""")
+    private val QUALIFYING_CODE_REGEX = Regex("""\b(q|q1|q2|q3|sq|sq1|sq2|sq3|qual)\b""")
+    private val SPRINT_RACE_CODE_REGEX = Regex("""\b(spr|sr)\b""")
+    private val VSC_CODE_REGEX = Regex("""\bvsc\b""")
+    private val SAFETY_CAR_CODE_REGEX = Regex("""\bsc\b""")
 
-    /**
-     * Returns true when [state] represents a Race, Sprint, Qualifying, or Sprint Qualifying
-     * session (excluding Free Practice).
-     */
-    fun isTrackedLiveSession(state: LiveSessionState): Boolean {
-        if (state.isRaceSession) return true
-        val combined = "${state.shortSessionCode} ${state.sessionName}".lowercase(Locale.ROOT).trim()
-        if (combined.isBlank()) return false
+    private fun classifySessionCategory(combinedRaw: String, isRaceFlag: Boolean): LiveSessionCategory {
+        if (isRaceFlag) return LiveSessionCategory.RACE_SPRINT
+        val combined = combinedRaw.lowercase(Locale.ROOT).trim()
+        if (combined.isBlank()) return LiveSessionCategory.OTHER
         if (combined.contains("practice") ||
             combined.contains("fp1") ||
             combined.contains("fp2") ||
             combined.contains("fp3")
         ) {
-            return false
+            return LiveSessionCategory.PRACTICE
         }
-        return combined.contains("race") ||
-            combined.contains("sprint") ||
-            combined.contains("qualifying") ||
+        if (combined.contains("qualifying") ||
             combined.contains("quali") ||
             combined.contains("shootout") ||
-            TRACKED_SESSION_CODE_REGEX.containsMatchIn(combined)
+            QUALIFYING_CODE_REGEX.containsMatchIn(combined)
+        ) {
+            return LiveSessionCategory.QUALIFYING
+        }
+        if (combined.contains("race") ||
+            combined.contains("sprint") ||
+            SPRINT_RACE_CODE_REGEX.containsMatchIn(combined)
+        ) {
+            return LiveSessionCategory.RACE_SPRINT
+        }
+        return LiveSessionCategory.OTHER
+    }
+
+    fun classifyLiveSessionCategory(state: LiveSessionState): LiveSessionCategory =
+        classifySessionCategory("${state.shortSessionCode} ${state.sessionName}", state.isRaceSession)
+
+    fun classifyScheduleSessionCategory(session: SessionScheduleItem): LiveSessionCategory =
+        classifySessionCategory("${session.shortName} ${session.fullName}", session.isRace)
+
+    /**
+     * Returns true when [state] matches the user's enabled live notification session categories.
+     */
+    fun isTrackedLiveSession(
+        state: LiveSessionState,
+        preferences: UserPreferencesState = UserPreferencesState()
+    ): Boolean = when (classifyLiveSessionCategory(state)) {
+        LiveSessionCategory.RACE_SPRINT -> preferences.notifyLiveRaceAndSprint
+        LiveSessionCategory.QUALIFYING -> preferences.notifyLiveQualifying
+        LiveSessionCategory.PRACTICE -> preferences.notifyLivePractice
+        LiveSessionCategory.OTHER -> false
     }
 
     /**
-     * Returns true when a scheduled weekend session is a Race, Sprint, Qualifying,
-     * or Sprint Qualifying session that should trigger live persistent notification checks.
+     * Returns true when a scheduled weekend session matches the user's enabled live notification
+     * session categories and should trigger live persistent notification checks.
      */
-    fun isTrackedScheduleSession(session: SessionScheduleItem): Boolean {
-        if (session.isRace) return true
-        val combined = "${session.shortName} ${session.fullName}".lowercase(Locale.ROOT).trim()
-        if (combined.isBlank()) return false
-        if (combined.contains("practice") ||
-            combined.contains("fp1") ||
-            combined.contains("fp2") ||
-            combined.contains("fp3")
-        ) {
-            return false
-        }
-        return combined.contains("race") ||
-            combined.contains("sprint") ||
-            combined.contains("qualifying") ||
-            combined.contains("quali") ||
-            combined.contains("shootout") ||
-            TRACKED_SESSION_CODE_REGEX.containsMatchIn(combined)
+    fun isTrackedScheduleSession(
+        session: SessionScheduleItem,
+        preferences: UserPreferencesState = UserPreferencesState()
+    ): Boolean = when (classifyScheduleSessionCategory(session)) {
+        LiveSessionCategory.RACE_SPRINT -> preferences.notifyLiveRaceAndSprint
+        LiveSessionCategory.QUALIFYING -> preferences.notifyLiveQualifying
+        LiveSessionCategory.PRACTICE -> preferences.notifyLivePractice
+        LiveSessionCategory.OTHER -> false
     }
-
-    fun shouldShowOngoingNotification(state: LiveSessionState): Boolean =
-        state.isLive && isTrackedLiveSession(state)
 
     fun shouldShowOngoingNotification(
         state: LiveSessionState,
-        dismissedSessionKey: String?
+        preferences: UserPreferencesState = UserPreferencesState()
+    ): Boolean = state.isLive && isTrackedLiveSession(state, preferences)
+
+    fun shouldShowOngoingNotification(
+        state: LiveSessionState,
+        dismissedSessionKey: String?,
+        preferences: UserPreferencesState = UserPreferencesState()
     ): Boolean {
-        if (!shouldShowOngoingNotification(state)) return false
+        if (!shouldShowOngoingNotification(state, preferences)) return false
         val sessionKey = LiveRaceNotificationFormatter.resolveSessionKey(state)
         return evaluateDismissalState(sessionKey, dismissedSessionKey) != DismissalDecision.SUPPRESS
+    }
+
+    fun classifyTrackStatus(trackStatusText: String): TrackStatusCategory {
+        val lower = trackStatusText.lowercase(Locale.ROOT).trim()
+        return when {
+            lower.contains("red") -> TrackStatusCategory.RED_FLAG
+            lower.contains("virtual") || VSC_CODE_REGEX.containsMatchIn(lower) -> TrackStatusCategory.VSC
+            lower.contains("safety") || SAFETY_CAR_CODE_REGEX.containsMatchIn(lower) -> TrackStatusCategory.SAFETY_CAR
+            lower.contains("yellow") -> TrackStatusCategory.YELLOW
+            else -> TrackStatusCategory.GREEN
+        }
+    }
+
+    fun detectTrackStatusAlert(
+        previousStatus: TrackStatusCategory?,
+        currentState: LiveSessionState,
+        enabled: Boolean
+    ): TrackStatusAlert? {
+        if (!enabled || !currentState.isLive) return null
+        val currentStatus = classifyTrackStatus(currentState.trackStatusText)
+        if (currentStatus != TrackStatusCategory.RED_FLAG &&
+            currentStatus != TrackStatusCategory.SAFETY_CAR &&
+            currentStatus != TrackStatusCategory.VSC
+        ) {
+            return null
+        }
+        if (currentStatus == previousStatus) return null
+
+        val gpName = currentState.grandPrixName.ifBlank { "Formula 1" }
+        val sessionLabel = currentState.sessionName.ifBlank { currentState.shortSessionCode }
+            .ifBlank { "Live Session" }
+        val contextDetail = when {
+            currentState.currentLap > 0 && currentState.totalLaps > 0 ->
+                "Lap ${currentState.currentLap}/${currentState.totalLaps}"
+            currentState.timeRemaining.isNotBlank() -> currentState.timeRemaining
+            else -> ""
+        }
+        val prefix = if (contextDetail.isNotBlank()) "$sessionLabel · $contextDetail" else sessionLabel
+
+        val (title, body) = when (currentStatus) {
+            TrackStatusCategory.RED_FLAG ->
+                "🔴 RED FLAG · $gpName" to "$prefix — Session suspended under Red Flag"
+            TrackStatusCategory.SAFETY_CAR ->
+                "🟡 SAFETY CAR · $gpName" to "$prefix — Safety Car deployed on track"
+            TrackStatusCategory.VSC ->
+                "🟡 VIRTUAL SAFETY CAR · $gpName" to "$prefix — Virtual Safety Car deployed"
+            else -> return null
+        }
+        return TrackStatusAlert(category = currentStatus, title = title, body = body)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun checkAndPostTrackStatusAlert(
+        context: Context,
+        state: LiveSessionState,
+        enabled: Boolean
+    ) {
+        val appContext = context.applicationContext
+        val sessionKey = LiveRaceNotificationFormatter.resolveSessionKey(state)
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedSession = prefs.getString(KEY_LAST_TRACK_STATUS_SESSION, null)
+        val savedValue = prefs.getString(KEY_LAST_TRACK_STATUS_VALUE, null)
+        val previousStatus = if (savedSession == sessionKey && !savedValue.isNullOrBlank()) {
+            runCatching { TrackStatusCategory.valueOf(savedValue) }.getOrNull()
+        } else {
+            null
+        }
+
+        val currentStatus = classifyTrackStatus(state.trackStatusText)
+        if (state.isLive && sessionKey.isNotEmpty()) {
+            prefs.edit()
+                .putString(KEY_LAST_TRACK_STATUS_SESSION, sessionKey)
+                .putString(KEY_LAST_TRACK_STATUS_VALUE, currentStatus.name)
+                .apply()
+        }
+
+        val alert = detectTrackStatusAlert(previousStatus, state, enabled) ?: return
+        if (!SessionReminderScheduler.hasNotificationPermission(appContext)) return
+        ensureChannels(appContext)
+
+        val contentIntent = buildLiveTimingContentIntent(
+            context = appContext,
+            requestCode = TRACK_STATUS_ALERT_NOTIFICATION_ID
+        )
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_TRACK_STATUS_ALERTS)
+            .setSmallIcon(R.drawable.ic_notification_f1)
+            .setContentTitle(alert.title)
+            .setContentText(alert.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setContentIntent(contentIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(appContext)
+                .notify(TRACK_STATUS_ALERT_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
     }
 
     internal fun evaluateDismissalState(
@@ -241,6 +389,17 @@ object LiveRaceNotificationController {
             }
             notificationManager.createNotificationChannel(resultsChannel)
         }
+
+        if (notificationManager.getNotificationChannel(CHANNEL_TRACK_STATUS_ALERTS) == null) {
+            val trackStatusChannel = NotificationChannel(
+                CHANNEL_TRACK_STATUS_ALERTS,
+                appContext.getString(R.string.notification_channel_track_status_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = appContext.getString(R.string.notification_channel_track_status_desc)
+            }
+            notificationManager.createNotificationChannel(trackStatusChannel)
+        }
     }
 
     fun startLiveRaceService(
@@ -315,10 +474,12 @@ object LiveRaceNotificationController {
     fun syncWithLiveState(
         context: Context,
         state: LiveSessionState,
-        favoriteDriverCode: String = ""
+        favoriteDriverCode: String = "",
+        preferences: UserPreferencesState = UserPreferencesState()
     ) {
         val appContext = context.applicationContext
-        if (shouldShowOngoingNotification(state)) {
+        if (shouldShowOngoingNotification(state, preferences)) {
+            checkAndPostTrackStatusAlert(appContext, state, preferences.trackStatusAlertsEnabled)
             if (checkAndUpdateDismissalForSession(appContext, state)) {
                 return
             }
@@ -327,7 +488,7 @@ object LiveRaceNotificationController {
         } else if (!LiveRaceForegroundService.isRunning && hasActiveLiveSession(appContext)) {
             clearActiveLiveSession(appContext)
             NotificationManagerCompat.from(appContext).cancel(ONGOING_NOTIFICATION_ID)
-            if (isTrackedLiveSession(state) && state.drivers.isNotEmpty()) {
+            if (isTrackedLiveSession(state, preferences) && state.drivers.isNotEmpty()) {
                 postFinishedRaceNotification(
                     context = appContext,
                     state = state.copy(isLive = false, isFinished = true),
@@ -386,7 +547,11 @@ object LiveRaceNotificationController {
         )
     }
 
-    fun scheduleUpcomingRaceStartAlarms(context: Context, schedule: List<RaceWeekend>) {
+    fun scheduleUpcomingRaceStartAlarms(
+        context: Context,
+        schedule: List<RaceWeekend>,
+        preferences: UserPreferencesState = UserPreferencesState()
+    ) {
         val appContext = context.applicationContext
         val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
@@ -394,7 +559,7 @@ object LiveRaceNotificationController {
 
         for (weekend in schedule) {
             for (session in weekend.sessions) {
-                if (!isTrackedScheduleSession(session)) continue
+                if (!isTrackedScheduleSession(session, preferences)) continue
 
                 val startMillis = session.utcEpochMillis ?: continue
                 val baseKey = buildSessionReminderKey(weekend.season, weekend.round, session)
@@ -585,17 +750,18 @@ class LiveRaceCheckWorker(
                 repository.getLiveSessionState("latest", forceRefresh = true)
             }
             if (state != null) {
-                val favCode = try {
-                    repository.userPreferencesFlow.first().favoriteDriverCode
+                val prefs = try {
+                    repository.userPreferencesFlow.first()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
-                    ""
+                    UserPreferencesState()
                 }
                 LiveRaceNotificationController.syncWithLiveState(
                     context = applicationContext,
                     state = state,
-                    favoriteDriverCode = favCode
+                    favoriteDriverCode = prefs.favoriteDriverCode,
+                    preferences = prefs
                 )
             }
             Result.success()
@@ -710,9 +876,15 @@ class LiveRaceForegroundService : Service() {
         while (serviceScope.isActive) {
             try {
                 val state = repository.getLiveSessionState("latest", forceRefresh = true)
-                val favCode = repository.userPreferencesFlow.first().favoriteDriverCode
+                val prefs = repository.userPreferencesFlow.first()
+                val favCode = prefs.favoriteDriverCode
 
-                if (LiveRaceNotificationController.shouldShowOngoingNotification(state)) {
+                if (LiveRaceNotificationController.shouldShowOngoingNotification(state, prefs)) {
+                    LiveRaceNotificationController.checkAndPostTrackStatusAlert(
+                        context = applicationContext,
+                        state = state,
+                        enabled = prefs.trackStatusAlertsEnabled
+                    )
                     if (LiveRaceNotificationController.checkAndUpdateDismissalForSession(applicationContext, state)) {
                         LiveRaceNotificationController.clearActiveLiveSession(applicationContext)
                         stopForegroundCompat()
@@ -743,7 +915,7 @@ class LiveRaceForegroundService : Service() {
                         WidgetRefreshScheduler.triggerImmediateRefresh(applicationContext)
                     }
                 } else if (hasObservedLiveSession) {
-                    val finalState = if (LiveRaceNotificationController.isTrackedLiveSession(state) &&
+                    val finalState = if (LiveRaceNotificationController.isTrackedLiveSession(state, prefs) &&
                         state.drivers.isNotEmpty()
                     ) {
                         state.copy(isLive = false, isFinished = true)

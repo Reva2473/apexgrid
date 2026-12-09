@@ -35,6 +35,8 @@
     <string name="notification_channel_live_race_desc">Persistent live leaderboard with top 3 and favourite driver split times during active Qualifying, Sprint, and Race sessions.</string>
     <string name="notification_channel_race_results_name">Session Finish Summary</string>
     <string name="notification_channel_race_results_desc">Summary notification when a Qualifying, Sprint, or Grand Prix session finishes.</string>
+    <string name="notification_channel_track_status_name">Red Flag &amp; Safety Car Alerts</string>
+    <string name="notification_channel_track_status_desc">Immediate alerts when a Red Flag, Safety Car, or Virtual Safety Car is deployed during a live session.</string>
 
     <!-- Static Widget Preview Labels -->
     <string name="preview_badge_wdc_2026">WDC 2026</string>

@@ -48,6 +48,7 @@ import com.reva2473.f1widget.notifications.SessionReminderScheduler
 import com.reva2473.f1widget.ui.AppScreen
 import com.reva2473.f1widget.ui.MainViewModel
 import com.reva2473.f1widget.ui.components.FloatingPillBottomBar
+import com.reva2473.f1widget.ui.screens.calendar.SeasonCalendarScreen
 import com.reva2473.f1widget.ui.screens.drivers.CompareDriversScreen
 import com.reva2473.f1widget.ui.screens.drivers.DriverProfilesScreen
 import com.reva2473.f1widget.ui.screens.home.HomeScreen
@@ -241,6 +242,8 @@ class MainActivity : ComponentActivity() {
                                     StandingsScreen(
                                         driverStandings = state.driverStandings,
                                         constructorStandings = state.constructorStandings,
+                                        schedule = state.selectedYearSchedule,
+                                        resultsByRound = state.selectedYearResultsByRound,
                                         selectedYear = state.selectedYear,
                                         initialTab = state.standingsInitialTab,
                                         navigationToken = state.navigationToken,
@@ -282,8 +285,26 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         onSelectGrandPrix = { viewModel.selectGrandPrix(it) },
+                                        onOpenCalendar = { viewModel.navigateTo(AppScreen.SEASON_CALENDAR) },
                                         onBackClick = { viewModel.navigateBack() },
                                         onTabSelected = { tab -> handleBottomTabSelection(tab, viewModel) }
+                                    )
+                                }
+
+                                AppScreen.SEASON_CALENDAR -> {
+                                    val liveSession by viewModel.liveSessionFlow.collectAsStateWithLifecycle()
+                                    SeasonCalendarScreen(
+                                        schedule = state.fullSchedule2026,
+                                        resultsByRound = state.seasonResultsByRound,
+                                        liveSession = liveSession,
+                                        selectedYear = 2026,
+                                        isRefreshing = state.isRefreshing,
+                                        lastUpdatedEpochMs = state.lastUpdatedEpochMs,
+                                        onRefresh = { viewModel.refreshAll(forceRefresh = true) },
+                                        onSelectRound = { weekend, isCompleted ->
+                                            viewModel.openCalendarRound(weekend, isCompleted)
+                                        },
+                                        onBackClick = { viewModel.navigateBack() }
                                     )
                                 }
 

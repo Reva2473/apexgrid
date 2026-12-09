@@ -45,6 +45,7 @@ enum class AppScreen {
     HOME,
     STANDINGS,
     RACE_WEEKEND,
+    SEASON_CALENDAR,
     DRIVER_PROFILES,
     COMPARE_DRIVERS,
     LIVE_TIMING,
@@ -88,6 +89,9 @@ data class MainUiState(
     val raceWeekend: RaceWeekend = SeedDataProvider.getNextRaceWeekend(),
     val lastCompletedRace: RaceWeekend? = null,
     val fullSchedule2026: List<RaceWeekend> = SeedDataProvider.getSeasonSchedule(2026),
+    val seasonResultsByRound: Map<Int, List<RaceDriverResult>> = emptyMap(),
+    val selectedYearSchedule: List<RaceWeekend> = SeedDataProvider.getSeasonSchedule(2026),
+    val selectedYearResultsByRound: Map<Int, List<RaceDriverResult>> = emptyMap(),
     val liveSession: LiveSessionState = SeedDataProvider.getLiveSessionState().copy(isLive = false),
     val driverStandings: List<DriverStanding> = SeedDataProvider.getDriverStandings2026(),
     val constructorStandings: List<ConstructorStanding> = SeedDataProvider.getConstructorStandings2026(),
@@ -256,7 +260,8 @@ class MainViewModel(
                             LiveRaceNotificationController.syncWithLiveState(
                                 getApplication(),
                                 live,
-                                _uiState.value.userPreferences.favoriteDriverCode
+                                _uiState.value.userPreferences.favoriteDriverCode,
+                                _uiState.value.userPreferences
                             )
                             if (wasPreviouslyLive && !live.isLive) {
                                 refreshAll(forceRefresh = true)
@@ -335,22 +340,25 @@ class MainViewModel(
                 _uiState.update { it.copy(isRefreshing = true) }
             }
             try {
-                val (nextWeekend, drivers, constructors, live, schedule2026, latestCompleted) = coroutineScope {
+                val bundle = coroutineScope {
                     val nextDeferred = async { repository.getNextRaceWeekend() }
                     val driversDeferred = async { repository.getDriverStandings(2026, forceRefresh) }
                     val constructorsDeferred = async { repository.getConstructorStandings(2026, forceRefresh) }
                     val liveDeferred = async { repository.getLiveSessionState("latest", forceRefresh) }
                     val scheduleDeferred = async { repository.getSeasonSchedule(2026, forceRefresh) }
                     val completedDeferred = async { repository.getLatestCompletedRace(2026, forceRefresh) }
+                    val seasonResultsDeferred = async { repository.getSeasonResultsByRound(2026, forceRefresh) }
                     InitialDataBundle(
                         nextWeekend = nextDeferred.await(),
                         drivers = driversDeferred.await(),
                         constructors = constructorsDeferred.await(),
                         live = liveDeferred.await(),
                         schedule2026 = scheduleDeferred.await(),
-                        latestCompleted = completedDeferred.await()
+                        latestCompleted = completedDeferred.await(),
+                        seasonResultsByRound = seasonResultsDeferred.await()
                     )
                 }
+                val (nextWeekend, drivers, constructors, live, schedule2026, latestCompleted, seasonResultsByRound) = bundle
 
                 val savedGpName = savedStateHandle.get<String>(KEY_SELECTED_GP_NAME)
                 val resolvedSchedule = if (schedule2026.isNotEmpty()) schedule2026 else _uiState.value.fullSchedule2026
@@ -390,7 +398,10 @@ class MainViewModel(
                             currentSeasonDriverStandings = drivers,
                             currentSeasonConstructorStandings = constructors,
                             liveSession = live,
-                            fullSchedule2026 = resolvedSchedule
+                            fullSchedule2026 = resolvedSchedule,
+                            seasonResultsByRound = seasonResultsByRound,
+                            selectedYearSchedule = resolvedSchedule,
+                            selectedYearResultsByRound = seasonResultsByRound
                         )
                     } else {
                         current.copy(
@@ -402,14 +413,16 @@ class MainViewModel(
                             currentSeasonDriverStandings = drivers,
                             currentSeasonConstructorStandings = constructors,
                             liveSession = live,
-                            fullSchedule2026 = resolvedSchedule
+                            fullSchedule2026 = resolvedSchedule,
+                            seasonResultsByRound = seasonResultsByRound
                         )
                     }
                 }
                 LiveRaceNotificationController.syncWithLiveState(
                     getApplication(),
                     live,
-                    _uiState.value.userPreferences.favoriteDriverCode
+                    _uiState.value.userPreferences.favoriteDriverCode,
+                    _uiState.value.userPreferences
                 )
                 WidgetRefreshScheduler.triggerImmediateRefresh(getApplication())
             } catch (e: CancellationException) {
@@ -428,7 +441,15 @@ class MainViewModel(
         val constructors: List<ConstructorStanding>,
         val live: LiveSessionState,
         val schedule2026: List<RaceWeekend>,
-        val latestCompleted: RaceWeekend
+        val latestCompleted: RaceWeekend,
+        val seasonResultsByRound: Map<Int, List<RaceDriverResult>>
+    )
+
+    private data class YearStandingsBundle(
+        val drivers: List<DriverStanding>,
+        val constructors: List<ConstructorStanding>,
+        val schedule: List<RaceWeekend>,
+        val resultsByRound: Map<Int, List<RaceDriverResult>>
     )
 
     private fun restoreCompareDriver(key: String, fallback: DriverCareerComparison): DriverCareerComparison {
@@ -460,7 +481,8 @@ class MainViewModel(
         LiveRaceNotificationController.syncWithLiveState(
             appContext,
             _liveSessionFlow.value,
-            _uiState.value.userPreferences.favoriteDriverCode
+            _uiState.value.userPreferences.favoriteDriverCode,
+            _uiState.value.userPreferences
         )
         viewModelScope.launch {
             try {
@@ -489,7 +511,8 @@ class MainViewModel(
                         LiveRaceNotificationController.syncWithLiveState(
                             getApplication(),
                             live,
-                            _uiState.value.userPreferences.favoriteDriverCode
+                            _uiState.value.userPreferences.favoriteDriverCode,
+                            _uiState.value.userPreferences
                         )
                         if (wasPreviouslyLive && !live.isLive) {
                             refreshAll(forceRefresh = true)
@@ -696,6 +719,9 @@ class MainViewModel(
             "COMPARE_DRIVERS", "COMPARE" -> {
                 navigateToInternal(AppScreen.COMPARE_DRIVERS, resetTabDefaults = false)
             }
+            "CALENDAR", "SEASON_CALENDAR" -> {
+                navigateToInternal(AppScreen.SEASON_CALENDAR, resetTabDefaults = false)
+            }
         }
     }
 
@@ -827,6 +853,52 @@ class MainViewModel(
         _uiState.update { it.copy(raceWeekend = weekend, selectedGrandPrix = resolvedLabel) }
     }
 
+    fun openCalendarRound(weekend: RaceWeekend, isCompleted: Boolean) {
+        deepLinkJob?.cancel()
+        val label = formatWeekendLabel(weekend)
+        val targetTab = if (isCompleted) WeekendFilterTab.RACE_RESULTS else WeekendFilterTab.WEEKEND_SCHEDULE
+        val preloadedResults = _uiState.value.seasonResultsByRound[weekend.round].orEmpty()
+        val resolvedWeekend = if (weekend.results.isEmpty() && preloadedResults.isNotEmpty()) {
+            weekend.copy(results = preloadedResults)
+        } else {
+            weekend
+        }
+        savedStateHandle[KEY_SELECTED_GP_NAME] = label
+        savedStateHandle[KEY_RACE_WEEKEND_TAB] = targetTab.name
+        _uiState.update {
+            it.copy(
+                raceWeekend = resolvedWeekend,
+                selectedGrandPrix = label,
+                raceWeekendInitialTab = targetTab,
+                navigationToken = it.navigationToken + 1
+            )
+        }
+        navigateToInternal(AppScreen.RACE_WEEKEND, resetTabDefaults = false)
+
+        if (isCompleted) {
+            deepLinkJob = viewModelScope.launch {
+                try {
+                    val enriched = repository.getRaceWeekend(weekend.season, weekend.round)
+                    if (enriched.results.isNotEmpty()) {
+                        _uiState.update { current ->
+                            if (current.raceWeekend.season == enriched.season &&
+                                current.raceWeekend.round == enriched.round
+                            ) {
+                                current.copy(raceWeekend = enriched)
+                            } else {
+                                current
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Keep preloaded results if enrichment fails
+                }
+            }
+        }
+    }
+
     private fun resolveGrandPrixFallback(query: String, explicitYear: Int?): RaceWeekend {
         return when {
             query.contains("Abu Dhabi", ignoreCase = true) -> {
@@ -919,10 +991,17 @@ class MainViewModel(
         yearSelectionJob?.cancel()
         yearSelectionJob = viewModelScope.launch {
             try {
-                val (standings, constructors) = coroutineScope {
+                val (standings, constructors, yearSchedule, yearResults) = coroutineScope {
                     val driversDeferred = async { repository.getDriverStandings(year) }
                     val constructorsDeferred = async { repository.getConstructorStandings(year) }
-                    driversDeferred.await() to constructorsDeferred.await()
+                    val scheduleDeferred = async { repository.getSeasonSchedule(year) }
+                    val resultsDeferred = async { repository.getSeasonResultsByRound(year) }
+                    YearStandingsBundle(
+                        drivers = driversDeferred.await(),
+                        constructors = constructorsDeferred.await(),
+                        schedule = scheduleDeferred.await(),
+                        resultsByRound = resultsDeferred.await()
+                    )
                 }
                 if (_uiState.value.selectedYear == year) {
                     val error = if (standings.isEmpty() && constructors.isEmpty()) {
@@ -935,6 +1014,8 @@ class MainViewModel(
                             it.copy(
                                 driverStandings = standings,
                                 constructorStandings = constructors,
+                                selectedYearSchedule = yearSchedule,
+                                selectedYearResultsByRound = yearResults,
                                 isStandingsLoading = false,
                                 standingsError = error
                             )

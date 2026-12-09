@@ -37,8 +37,12 @@ import com.reva2473.f1widget.domain.model.F1TeamId
 import com.reva2473.f1widget.domain.model.LiveDriverTiming
 import com.reva2473.f1widget.domain.model.LiveSessionState
 import com.reva2473.f1widget.domain.model.SessionScheduleItem
+import com.reva2473.f1widget.domain.model.UserPreferencesState
 import com.reva2473.f1widget.notifications.LiveRaceNotificationController
 import com.reva2473.f1widget.notifications.LiveRaceNotificationFormatter
+import com.reva2473.f1widget.notifications.LiveSessionCategory
+import com.reva2473.f1widget.notifications.SessionReminderScheduler
+import com.reva2473.f1widget.notifications.TrackStatusCategory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +55,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -235,6 +240,158 @@ class LiveRaceNotificationAndFallbackTest {
         assertFalse(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "FP1", fullName = "Free Practice 1")))
         assertFalse(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "FP2", fullName = "Free Practice 2")))
         assertFalse(LiveRaceNotificationController.isTrackedScheduleSession(SessionScheduleItem(shortName = "FP3", fullName = "Free Practice 3")))
+    }
+
+    @Test
+    fun customLiveSessionPreferences_filterRaceQualifyingAndPracticeIndependently() {
+        val race = LiveSessionState(sessionName = "Race", shortSessionCode = "RACE", isLive = true, isRaceSession = true)
+        val sprint = LiveSessionState(sessionName = "Sprint", shortSessionCode = "SPR", isLive = true, isRaceSession = true)
+        val quali = LiveSessionState(sessionName = "Qualifying", shortSessionCode = "Q", isLive = true, isRaceSession = false)
+        val sprintQuali = LiveSessionState(sessionName = "Sprint Qualifying", shortSessionCode = "SQ", isLive = true, isRaceSession = false)
+        val fp1 = LiveSessionState(sessionName = "Practice 1", shortSessionCode = "FP1", isLive = true, isRaceSession = false)
+
+        assertEquals(LiveSessionCategory.RACE_SPRINT, LiveRaceNotificationController.classifyLiveSessionCategory(race))
+        assertEquals(LiveSessionCategory.RACE_SPRINT, LiveRaceNotificationController.classifyLiveSessionCategory(sprint))
+        assertEquals(LiveSessionCategory.QUALIFYING, LiveRaceNotificationController.classifyLiveSessionCategory(quali))
+        assertEquals(LiveSessionCategory.QUALIFYING, LiveRaceNotificationController.classifyLiveSessionCategory(sprintQuali))
+        assertEquals(LiveSessionCategory.PRACTICE, LiveRaceNotificationController.classifyLiveSessionCategory(fp1))
+
+        val practiceEnabled = UserPreferencesState(notifyLivePractice = true)
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(fp1, practiceEnabled))
+        assertTrue(
+            LiveRaceNotificationController.isTrackedScheduleSession(
+                SessionScheduleItem(shortName = "FP1", fullName = "Free Practice 1"),
+                practiceEnabled
+            )
+        )
+
+        val qualiDisabled = UserPreferencesState(notifyLiveQualifying = false)
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(quali, qualiDisabled))
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(sprintQuali, qualiDisabled))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(race, qualiDisabled))
+        assertFalse(
+            LiveRaceNotificationController.isTrackedScheduleSession(
+                SessionScheduleItem(shortName = "Quali", fullName = "Qualifying"),
+                qualiDisabled
+            )
+        )
+
+        val raceDisabled = UserPreferencesState(notifyLiveRaceAndSprint = false)
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(race, raceDisabled))
+        assertFalse(LiveRaceNotificationController.shouldShowOngoingNotification(sprint, raceDisabled))
+        assertTrue(LiveRaceNotificationController.shouldShowOngoingNotification(quali, raceDisabled))
+        assertFalse(
+            LiveRaceNotificationController.isTrackedScheduleSession(
+                SessionScheduleItem(shortName = "Race", fullName = "Race", isRace = true),
+                raceDisabled
+            )
+        )
+    }
+
+    @Test
+    fun reminderLeadTime_sanitizesSupportedValuesAndFormatsLabels() {
+        assertEquals(5, SessionReminderScheduler.sanitizeLeadTimeMinutes(5))
+        assertEquals(15, SessionReminderScheduler.sanitizeLeadTimeMinutes(15))
+        assertEquals(30, SessionReminderScheduler.sanitizeLeadTimeMinutes(30))
+        assertEquals(60, SessionReminderScheduler.sanitizeLeadTimeMinutes(60))
+        assertEquals(15, SessionReminderScheduler.sanitizeLeadTimeMinutes(0))
+        assertEquals(15, SessionReminderScheduler.sanitizeLeadTimeMinutes(45))
+        assertEquals(15, SessionReminderScheduler.sanitizeLeadTimeMinutes(-10))
+
+        assertEquals("5 minutes", SessionReminderScheduler.formatReminderLeadTime(5))
+        assertEquals("15 minutes", SessionReminderScheduler.formatReminderLeadTime(15))
+        assertEquals("30 minutes", SessionReminderScheduler.formatReminderLeadTime(30))
+        assertEquals("1 hour", SessionReminderScheduler.formatReminderLeadTime(60))
+        assertEquals("15 minutes", SessionReminderScheduler.formatReminderLeadTime(99))
+    }
+
+    @Test
+    fun trackStatusClassificationAndAlertDetection_triggersOnTransitionsAndDeduplicates() {
+        assertEquals(TrackStatusCategory.RED_FLAG, LiveRaceNotificationController.classifyTrackStatus("Red Flag"))
+        assertEquals(TrackStatusCategory.SAFETY_CAR, LiveRaceNotificationController.classifyTrackStatus("Safety Car"))
+        assertEquals(TrackStatusCategory.SAFETY_CAR, LiveRaceNotificationController.classifyTrackStatus("SC Deployed"))
+        assertEquals(TrackStatusCategory.VSC, LiveRaceNotificationController.classifyTrackStatus("Virtual Safety Car"))
+        assertEquals(TrackStatusCategory.VSC, LiveRaceNotificationController.classifyTrackStatus("VSC"))
+        assertEquals(TrackStatusCategory.YELLOW, LiveRaceNotificationController.classifyTrackStatus("Yellow Flag"))
+        assertEquals(TrackStatusCategory.GREEN, LiveRaceNotificationController.classifyTrackStatus("Track Clear"))
+
+        val redFlagState = sampleLiveState(trackStatusText = "Red Flag", isLive = true)
+        val scState = sampleLiveState(trackStatusText = "Safety Car", isLive = true)
+        val vscState = sampleLiveState(trackStatusText = "Virtual Safety Car", isLive = true)
+        val greenState = sampleLiveState(trackStatusText = "Track Clear", isLive = true)
+
+        // GREEN -> RED_FLAG triggers alert
+        val redAlert = LiveRaceNotificationController.detectTrackStatusAlert(
+            previousStatus = TrackStatusCategory.GREEN,
+            currentState = redFlagState,
+            enabled = true
+        )
+        assertNotNull(redAlert)
+        assertEquals(TrackStatusCategory.RED_FLAG, redAlert!!.category)
+        assertTrue(redAlert.title.contains("RED FLAG"))
+
+        // GREEN -> SAFETY_CAR triggers alert
+        val scAlert = LiveRaceNotificationController.detectTrackStatusAlert(
+            previousStatus = TrackStatusCategory.GREEN,
+            currentState = scState,
+            enabled = true
+        )
+        assertNotNull(scAlert)
+        assertEquals(TrackStatusCategory.SAFETY_CAR, scAlert!!.category)
+        assertTrue(scAlert.title.contains("SAFETY CAR"))
+
+        // GREEN -> VSC triggers alert
+        val vscAlert = LiveRaceNotificationController.detectTrackStatusAlert(
+            previousStatus = TrackStatusCategory.GREEN,
+            currentState = vscState,
+            enabled = true
+        )
+        assertNotNull(vscAlert)
+        assertEquals(TrackStatusCategory.VSC, vscAlert!!.category)
+        assertTrue(vscAlert.title.contains("VIRTUAL SAFETY CAR"))
+
+        // Duplicate RED_FLAG -> RED_FLAG does NOT re-trigger
+        assertNull(
+            LiveRaceNotificationController.detectTrackStatusAlert(
+                previousStatus = TrackStatusCategory.RED_FLAG,
+                currentState = redFlagState,
+                enabled = true
+            )
+        )
+
+        // Respects enabled = false
+        assertNull(
+            LiveRaceNotificationController.detectTrackStatusAlert(
+                previousStatus = TrackStatusCategory.GREEN,
+                currentState = redFlagState,
+                enabled = false
+            )
+        )
+
+        // Respects isLive = false
+        assertNull(
+            LiveRaceNotificationController.detectTrackStatusAlert(
+                previousStatus = TrackStatusCategory.GREEN,
+                currentState = redFlagState.copy(isLive = false),
+                enabled = true
+            )
+        )
+
+        // Returning to GREEN produces no alert, and subsequent GREEN -> RED_FLAG triggers again
+        assertNull(
+            LiveRaceNotificationController.detectTrackStatusAlert(
+                previousStatus = TrackStatusCategory.RED_FLAG,
+                currentState = greenState,
+                enabled = true
+            )
+        )
+        assertNotNull(
+            LiveRaceNotificationController.detectTrackStatusAlert(
+                previousStatus = TrackStatusCategory.GREEN,
+                currentState = redFlagState,
+                enabled = true
+            )
+        )
     }
 
     @Test

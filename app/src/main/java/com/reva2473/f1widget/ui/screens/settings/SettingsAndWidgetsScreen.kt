@@ -773,6 +773,21 @@ fun SettingsAndWidgetsScreen(
                                 modifier = Modifier.padding(vertical = 12.dp)
                             )
 
+                            // Red Flag & Safety Car Alerts switch
+                            SettingsToggleRow(
+                                title = "Red Flag & Safety Car Alerts",
+                                subtitle = "Instant alert ping on Red Flag, Safety Car, or VSC",
+                                checked = userPreferences.trackStatusAlertsEnabled,
+                                onCheckedChange = {
+                                    onUpdatePreferences(userPreferences.copy(trackStatusAlertsEnabled = it))
+                                }
+                            )
+
+                            HorizontalDivider(
+                                color = P1TTheme.borderStandingCard,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+
                             // Fastest Lap & Track Record Alerts switch
                             SettingsToggleRow(
                                 title = "Lap Record Alerts",
@@ -788,13 +803,52 @@ fun SettingsAndWidgetsScreen(
                                 modifier = Modifier.padding(vertical = 12.dp)
                             )
 
+                            // Live Notification Sessions selector
+                            LiveNotificationSessionsSelector(
+                                notifyRaceAndSprint = userPreferences.notifyLiveRaceAndSprint,
+                                notifyQualifying = userPreferences.notifyLiveQualifying,
+                                notifyPractice = userPreferences.notifyLivePractice,
+                                onToggleRaceAndSprint = { enabled ->
+                                    onUpdatePreferences(userPreferences.copy(notifyLiveRaceAndSprint = enabled))
+                                },
+                                onToggleQualifying = { enabled ->
+                                    onUpdatePreferences(userPreferences.copy(notifyLiveQualifying = enabled))
+                                },
+                                onTogglePractice = { enabled ->
+                                    onUpdatePreferences(userPreferences.copy(notifyLivePractice = enabled))
+                                }
+                            )
+
+                            HorizontalDivider(
+                                color = P1TTheme.borderStandingCard,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+
                             // Session Reminders switch
+                            val leadTimeShortLabel = if (userPreferences.reminderLeadTimeMinutes == 60) {
+                                "1h"
+                            } else {
+                                "${userPreferences.reminderLeadTimeMinutes}m"
+                            }
                             SettingsToggleRow(
                                 title = "Session Reminders",
-                                subtitle = "Notify 15 minutes before Practice, Quali & Grand Prix",
+                                subtitle = "Notify $leadTimeShortLabel before Practice, Quali & Grand Prix",
                                 checked = userPreferences.sessionRemindersEnabled,
                                 onCheckedChange = {
                                     onUpdatePreferences(userPreferences.copy(sessionRemindersEnabled = it))
+                                }
+                            )
+
+                            HorizontalDivider(
+                                color = P1TTheme.borderStandingCard,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+
+                            // Reminder Lead Time selector
+                            ReminderLeadTimeSelector(
+                                selectedMinutes = userPreferences.reminderLeadTimeMinutes,
+                                onSelectMinutes = { minutes ->
+                                    onUpdatePreferences(userPreferences.copy(reminderLeadTimeMinutes = minutes))
                                 }
                             )
 
@@ -1128,6 +1182,142 @@ private fun SettingsToggleRow(
                 uncheckedTrackColor = P1TTheme.pillBg
             )
         )
+    }
+}
+
+@Composable
+private fun SettingsSelectableChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val primaryAccent = LocalF1Accent.current.primaryAccent
+    val onAccentColor = P1TTheme.onColor(primaryAccent)
+    val haptic = LocalHapticFeedback.current
+
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (selected) primaryAccent else P1TTheme.pillBg,
+            border = if (selected) null else BorderStroke(1.dp, P1TTheme.borderStandingCard)
+        ) {
+            Text(
+                text = label,
+                color = if (selected) onAccentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveNotificationSessionsSelector(
+    notifyRaceAndSprint: Boolean,
+    notifyQualifying: Boolean,
+    notifyPractice: Boolean,
+    onToggleRaceAndSprint: (Boolean) -> Unit,
+    onToggleQualifying: (Boolean) -> Unit,
+    onTogglePractice: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column {
+            Text(
+                text = "Live Notification Sessions",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Choose which live sessions show ongoing leaderboard updates",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SettingsSelectableChip(
+                label = "Race & Sprint",
+                selected = notifyRaceAndSprint,
+                onClick = { onToggleRaceAndSprint(!notifyRaceAndSprint) }
+            )
+            SettingsSelectableChip(
+                label = "Qualifying",
+                selected = notifyQualifying,
+                onClick = { onToggleQualifying(!notifyQualifying) }
+            )
+            SettingsSelectableChip(
+                label = "Practice",
+                selected = notifyPractice,
+                onClick = { onTogglePractice(!notifyPractice) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReminderLeadTimeSelector(
+    selectedMinutes: Int,
+    onSelectMinutes: (Int) -> Unit
+) {
+    val leadTimeOptions = listOf(
+        5 to "5m",
+        15 to "15m",
+        30 to "30m",
+        60 to "1h"
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column {
+            Text(
+                text = "Reminder Lead Time",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "How early to alert before each F1 session begins",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            leadTimeOptions.forEach { (minutes, label) ->
+                SettingsSelectableChip(
+                    label = label,
+                    selected = selectedMinutes == minutes,
+                    onClick = { onSelectMinutes(minutes) }
+                )
+            }
+        }
     }
 }
 

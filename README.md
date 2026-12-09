@@ -9,7 +9,7 @@
 
 <br />
 
-[![Latest Release](https://img.shields.io/badge/Release-v2.3.0-E10600?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.3.0.apk)
+[![Latest Release](https://img.shields.io/badge/Release-v2.4.0-E10600?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.4.0.apk)
 [![Android CI](https://img.shields.io/github/actions/workflow/status/Reva2473/apexgrid/android-ci.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/Reva2473/apexgrid/actions/workflows/android-ci.yml)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#tech-stack)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](#tech-stack)
@@ -17,7 +17,7 @@
 
 <br />
 
-[**Download APK (v2.3.0)**](#download--install) ·
+[**Download APK (v2.4.0)**](#download--install) ·
 [**Screenshots**](#screenshots) ·
 [**Live Race Notifications**](#real-time-live-race-notifications) ·
 [**Home Widgets**](#8-native-home-screen-widgets) ·
@@ -42,11 +42,11 @@
 
 <div align="center">
 
-[![Download ApexGrid v2.3.0 APK](https://img.shields.io/badge/⬇_Download_ApexGrid_v2.3.0_APK-4.1_MB-E10600?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.3.0.apk)
+[![Download ApexGrid v2.4.0 APK](https://img.shields.io/badge/⬇_Download_ApexGrid_v2.4.0_APK-4.1_MB-E10600?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.4.0.apk)
 
 </div>
 
-- **Direct APK**: [`releases/ApexGrid-v2.3.0.apk`](releases/ApexGrid-v2.3.0.apk) ([Raw Download](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.3.0.apk))
+- **Direct APK**: [`releases/ApexGrid-v2.4.0.apk`](releases/ApexGrid-v2.4.0.apk) ([Raw Download](https://github.com/Reva2473/apexgrid/raw/main/releases/ApexGrid-v2.4.0.apk))
 - **Requirements**: Android **8.0 (API 26)** or newer (targeting API 35). Enable *"Install unknown apps"* on your device to sideload.
 - **Notifications**: Grant notification permission on Android 13+ to enable persistent live race tracking and 15-minute session reminders.
 
